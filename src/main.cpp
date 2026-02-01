@@ -1,250 +1,111 @@
 #include <iostream>
 #include <fstream>
 #include <sstream>
-#include <vector>
 #include <string>
-#include <litehtml.h>
-#include <litehtml/master_css.h>
-#include <cairo.h>
-#include <cairo-svg.h>
+#include <vector>
+#include <windows.h>
+#include <wininet.h>
+#include <regex>
+#include "satori.h"
 
-#ifndef M_PI
-#define M_PI 3.14159265358979323846
-#endif
+#pragma comment(lib, "wininet.lib")
 
-struct font_item {
-    std::string family;
-    int size;
-    litehtml::font_style style;
-    int weight;
-};
+std::vector<unsigned char> download_url(const std::string& url, const std::string& user_agent = "Mozilla/5.0") {
+    std::vector<unsigned char> data;
+    HINTERNET hInternet = InternetOpenA(user_agent.c_str(), INTERNET_OPEN_TYPE_DIRECT, NULL, NULL, 0);
+    if (!hInternet) return data;
+    HINTERNET hUrl = InternetOpenUrlA(hInternet, url.c_str(), NULL, 0, INTERNET_FLAG_RELOAD, 0);
+    if (!hUrl) { InternetCloseHandle(hInternet); return data; }
+    char buffer[8192]; DWORD bytesRead = 0;
+    while (InternetReadFile(hUrl, buffer, sizeof(buffer), &bytesRead) && bytesRead > 0) {
+        unsigned char* b = (unsigned char*)buffer;
+        data.insert(data.end(), b, b + bytesRead);
+    }
+    InternetCloseHandle(hUrl); InternetCloseHandle(hInternet);
+    return data;
+}
 
-class svg_container : public litehtml::document_container {
-    cairo_t* m_cr;
+std::string convert_to_utf8(const std::string& str) {
+    if (str.empty()) return "";
+    if (str.size() >= 3 && (unsigned char)str[0] == 0xEF && (unsigned char)str[1] == 0xBB && (unsigned char)str[2] == 0xBF) {
+        return str.substr(3);
+    }
+    
+    // Strict UTF-8 check
+    int nw = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, str.c_str(), (int)str.size(), NULL, 0);
+    if (nw > 0) return str;
 
-    void add_path_rounded_rect(const litehtml::position& pos, const litehtml::border_radiuses& radius) {
-        double x = pos.x;
-        double y = pos.y;
-        double w = pos.width;
-        double h = pos.height;
-
-        cairo_new_sub_path(m_cr);
-        cairo_arc(m_cr, x + w - radius.top_right_x, y + radius.top_right_y, (double)radius.top_right_x, -M_PI / 2, 0);
-        cairo_arc(m_cr, x + w - radius.bottom_right_x, y + h - radius.bottom_right_y, (double)radius.bottom_right_x, 0, M_PI / 2);
-        cairo_arc(m_cr, x + radius.bottom_left_x, y + h - radius.bottom_left_y, (double)radius.bottom_left_x, M_PI / 2, M_PI);
-        cairo_arc(m_cr, x + radius.top_left_x, y + radius.top_left_y, (double)radius.top_left_x, M_PI, 3 * M_PI / 2);
-        cairo_close_path(m_cr);
+    // Try CP932
+    nw = MultiByteToWideChar(932, 0, str.c_str(), (int)str.size(), NULL, 0);
+    if (nw > 0) {
+        std::vector<wchar_t> wbuf(nw);
+        MultiByteToWideChar(932, 0, str.c_str(), (int)str.size(), wbuf.data(), nw);
+        int n8 = WideCharToMultiByte(CP_UTF8, 0, wbuf.data(), nw, NULL, 0, NULL, NULL);
+        std::string res(n8, 0);
+        WideCharToMultiByte(CP_UTF8, 0, wbuf.data(), nw, &res[0], n8, NULL, NULL);
+        return res;
     }
 
-    bool borders_equal(const litehtml::border& b1, const litehtml::border& b2) {
-        return b1.width == b2.width && b1.style == b2.style && b1.color == b2.color;
-    }
+    return str;
+}
 
-public:
-    svg_container(cairo_t* cr) : m_cr(cr) {}
+void discover_google_fonts(const std::string& html, satori_options& options) {
+    static const std::regex link_regex(R"(<link[^>]+href=["'](https://fonts\.googleapis\.com/css2?[^"']+)["'])");
+    static const std::regex face_regex(R"(@font-face\s*\{([^}]+)\})");
+    static const std::regex family_regex(R"(font-family:\s*['"]?([^'";]+)['"]?)");
+    static const std::regex url_regex(R"(src:\s*url\((https://[^)]+)\))");
+    static const std::regex weight_regex(R"(font-weight:\s*(\d+))");
 
-    litehtml::uint_ptr create_font(const litehtml::font_description& desc, const litehtml::document* doc, litehtml::font_metrics* fm) override {
-        font_item* font = new font_item;
-        font->family = desc.family;
-        font->size = desc.size;
-        font->style = desc.style;
-        font->weight = desc.weight;
+    auto words_begin = std::sregex_iterator(html.begin(), html.end(), link_regex);
+    auto end_iter = std::sregex_iterator();
 
-        cairo_save(m_cr);
-        cairo_select_font_face(m_cr, font->family.c_str(), 
-            font->style == litehtml::font_style_italic ? CAIRO_FONT_SLANT_ITALIC : CAIRO_FONT_SLANT_NORMAL,
-            font->weight > 400 ? CAIRO_FONT_WEIGHT_BOLD : CAIRO_FONT_WEIGHT_NORMAL);
-        cairo_set_font_size(m_cr, (double)font->size);
-        
-        cairo_font_extents_t fe;
-        cairo_font_extents(m_cr, &fe);
-        fm->ascent = (litehtml::pixel_t)fe.ascent;
-        fm->descent = (litehtml::pixel_t)fe.descent;
-        fm->height = (litehtml::pixel_t)(fe.ascent + fe.descent);
-        fm->x_height = (litehtml::pixel_t)fe.max_x_advance;
-        
-        cairo_restore(m_cr);
-        return (litehtml::uint_ptr)font;
-    }
+    for (std::sregex_iterator i = words_begin; i != end_iter; ++i) {
+        std::string css_url = (*i)[1].str();
+        // Use an old User Agent to force Google Fonts to return TTF instead of WOFF2
+        // FreeType doesn't support WOFF2 by default without brotli.
+        auto css_data = download_url(css_url, "Mozilla/4.0 (compatible; MSIE 8.0; Windows NT 6.0; Trident/4.0)");
+        std::string css_content((const char*)css_data.data(), css_data.size());
+        if (css_content.empty()) continue;
 
-    void delete_font(litehtml::uint_ptr hFont) override {
-        if (hFont) delete (font_item*)hFont;
-    }
+        auto face_begin = std::sregex_iterator(css_content.begin(), css_content.end(), face_regex);
+        for (std::sregex_iterator j = face_begin; j != end_iter; ++j) {
+            std::string block = (*j)[1].str();
+            std::string family, url;
+            int weight = 400;
+            std::smatch m;
+            if (std::regex_search(block, m, family_regex)) family = m[1].str();
+            if (std::regex_search(block, m, url_regex)) url = m[1].str();
+            if (std::regex_search(block, m, weight_regex)) weight = std::stoi(m[1].str());
 
-    void set_font(litehtml::uint_ptr hFont) {
-        if (hFont) {
-            font_item* font = (font_item*)hFont;
-            cairo_select_font_face(m_cr, font->family.c_str(), 
-                font->style == litehtml::font_style_italic ? CAIRO_FONT_SLANT_ITALIC : CAIRO_FONT_SLANT_NORMAL,
-                font->weight > 400 ? CAIRO_FONT_WEIGHT_BOLD : CAIRO_FONT_WEIGHT_NORMAL);
-            cairo_set_font_size(m_cr, (double)font->size);
-        }
-    }
-
-    litehtml::pixel_t text_width(const char* text, litehtml::uint_ptr hFont) override {
-        cairo_save(m_cr);
-        set_font(hFont);
-        cairo_text_extents_t te;
-        cairo_text_extents(m_cr, text, &te);
-        cairo_restore(m_cr);
-        return (litehtml::pixel_t)te.x_advance;
-    }
-
-    void draw_text(litehtml::uint_ptr hdc, const char* text, litehtml::uint_ptr hFont, litehtml::web_color color, const litehtml::position& pos) override {
-        cairo_save(m_cr);
-        set_font(hFont);
-        cairo_set_source_rgba(m_cr, color.red / 255.0, color.green / 255.0, color.blue / 255.0, color.alpha / 255.0);
-        cairo_font_extents_t fe;
-        cairo_font_extents(m_cr, &fe);
-        cairo_move_to(m_cr, (double)pos.x, (double)pos.y + fe.ascent);
-        cairo_show_text(m_cr, text);
-        cairo_restore(m_cr);
-    }
-
-    litehtml::pixel_t pt_to_px(float pt) const override { return (litehtml::pixel_t)pt; }
-    litehtml::pixel_t get_default_font_size() const override { return 16; }
-    const char* get_default_font_name() const override { return "sans-serif"; }
-
-    void draw_solid_fill(litehtml::uint_ptr hdc, const litehtml::background_layer& layer, const litehtml::web_color& color) override {
-        cairo_save(m_cr);
-        cairo_set_source_rgba(m_cr, color.red / 255.0, color.green / 255.0, color.blue / 255.0, color.alpha / 255.0);
-        add_path_rounded_rect(layer.border_box, layer.border_radius);
-        cairo_fill(m_cr);
-        cairo_restore(m_cr);
-    }
-
-    void draw_borders(litehtml::uint_ptr hdc, const litehtml::borders& borders, const litehtml::position& draw_pos, bool root) override {
-        if (borders.top.width > 0 && 
-            borders_equal(borders.top, borders.bottom) && 
-            borders_equal(borders.top, borders.left) && 
-            borders_equal(borders.top, borders.right)) 
-        {
-            cairo_save(m_cr);
-            cairo_set_source_rgba(m_cr, borders.top.color.red / 255.0, borders.top.color.green / 255.0, borders.top.color.blue / 255.0, borders.top.color.alpha / 255.0);
-            cairo_set_line_width(m_cr, (double)borders.top.width);
-            
-            litehtml::position pos = draw_pos;
-            pos.x += borders.top.width / 2;
-            pos.y += borders.top.width / 2;
-            pos.width -= borders.top.width;
-            pos.height -= borders.top.width;
-            
-            add_path_rounded_rect(pos, borders.radius);
-            cairo_stroke(m_cr);
-            cairo_restore(m_cr);
-        } else {
-            auto draw_line = [&](float x1, float y1, float x2, float y2, const litehtml::border& side) { 
-                if (side.width > 0) {
-                    cairo_save(m_cr);
-                    cairo_set_source_rgba(m_cr, side.color.red / 255.0, side.color.green / 255.0, side.color.blue / 255.0, side.color.alpha / 255.0);
-                    cairo_set_line_width(m_cr, (double)side.width);
-                    cairo_move_to(m_cr, (double)x1, (double)y1);
-                    cairo_line_to(m_cr, (double)x2, (double)y2);
-                    cairo_stroke(m_cr);
-                    cairo_restore(m_cr);
-                }
-            };
-            draw_line((float)draw_pos.x, (float)draw_pos.y, (float)draw_pos.x + (float)draw_pos.width, (float)draw_pos.y, borders.top);
-            draw_line((float)draw_pos.x, (float)draw_pos.y + (float)draw_pos.height, (float)draw_pos.x + (float)draw_pos.width, (float)draw_pos.y + (float)draw_pos.height, borders.bottom);
-            draw_line((float)draw_pos.x, (float)draw_pos.y, (float)draw_pos.x, (float)draw_pos.y + (float)draw_pos.height, borders.left);
-            draw_line((float)draw_pos.x + (float)draw_pos.width, (float)draw_pos.y, (float)draw_pos.x + (float)draw_pos.width, (float)draw_pos.y + (float)draw_pos.height, borders.right);
-        }
-    }
-
-    void draw_box_shadow(litehtml::uint_ptr hdc, const litehtml::shadow_vector& shadows, const litehtml::position& pos, const litehtml::border_radiuses& radius) override {
-        for (const auto& s : shadows) {
-            cairo_save(m_cr);
-            double sx = s.x.val();
-            double sy = s.y.val();
-            double sblur = s.blur.val();
-            double sspread = s.spread.val();
-
-            litehtml::position shadow_pos = pos;
-            shadow_pos.x += (litehtml::pixel_t)(sx - sspread);
-            shadow_pos.y += (litehtml::pixel_t)(sy - sspread);
-            shadow_pos.width += (litehtml::pixel_t)(sspread * 2);
-            shadow_pos.height += (litehtml::pixel_t)(sspread * 2);
-
-            if (sblur > 0) {
-                for (int i = 1; i <= 3; ++i) {
-                    double offset = (sblur * i) / 3.0;
-                    double alpha = (s.color.alpha / 255.0) / 3.0;
-                    cairo_set_source_rgba(m_cr, s.color.red / 255.0, s.color.green / 255.0, s.color.blue / 255.0, alpha);
-                    litehtml::position bpos = shadow_pos;
-                    bpos.x -= (litehtml::pixel_t)offset/2; bpos.y -= (litehtml::pixel_t)offset/2;
-                    bpos.width += (litehtml::pixel_t)offset; bpos.height += (litehtml::pixel_t)offset;
-                    add_path_rounded_rect(bpos, radius);
-                    cairo_fill(m_cr);
-                }
-            } else {
-                cairo_set_source_rgba(m_cr, s.color.red / 255.0, s.color.green / 255.0, s.color.blue / 255.0, s.color.alpha / 255.0);
-                add_path_rounded_rect(shadow_pos, radius);
-                cairo_fill(m_cr);
+            if (!family.empty() && !url.empty()) {
+                auto data = download_url(url); // Fonts themselves can be downloaded with standard UA
+                if (!data.empty()) options.fonts.push_back({family, data, weight, false});
+                if (options.fonts.size() >= 100) return;
             }
-            cairo_restore(m_cr);
         }
     }
-
-    void draw_image(litehtml::uint_ptr hdc, const litehtml::background_layer& layer, const std::string& src, const std::string& baseurl) override {}
-    void draw_linear_gradient(litehtml::uint_ptr hdc, const litehtml::background_layer& layer, const litehtml::background_layer::linear_gradient& gradient) override {}
-    void draw_radial_gradient(litehtml::uint_ptr hdc, const litehtml::background_layer& layer, const litehtml::background_layer::radial_gradient& gradient) override {}
-    void draw_conic_gradient(litehtml::uint_ptr hdc, const litehtml::background_layer& layer, const litehtml::background_layer::conic_gradient& gradient) override {}
-    void import_css(litehtml::string& text, const litehtml::string& url, litehtml::string& baseurl) override {}
-    void draw_list_marker(litehtml::uint_ptr hdc, const litehtml::list_marker& marker) override {}   
-    void load_image(const char* src, const char* baseurl, bool redraw_on_ready) override {}
-    void get_image_size(const char* src, const char* baseurl, litehtml::size& sz) override {}        
-    void set_caption(const char* caption) override {}
-    void set_base_url(const char* base_url) override {}
-    void link(const std::shared_ptr<litehtml::document>& doc, const litehtml::element::ptr& el) override {}
-    void on_anchor_click(const char* url, const litehtml::element::ptr& el) override {}
-    void set_cursor(const char* cursor) override {}
-    void transform_text(litehtml::string& text, litehtml::text_transform tt) override {}
-    void set_clip(const litehtml::position& pos, const litehtml::border_radiuses& bdr_radius) override {}
-    void del_clip() override {}
-    litehtml::element::ptr create_element(const char* tag_name, const litehtml::string_map& attributes, const std::shared_ptr<litehtml::document>& doc) override { return nullptr; }
-    void get_media_features(litehtml::media_features& features) const override {
-        features.type = litehtml::media_type_screen;
-        features.width = 1024;
-        features.height = 1024;
-    }
-    void get_language(litehtml::string& language, litehtml::string& culture) const override {        
-        language = "en"; culture = "en_US";
-    }
-    litehtml::string resolve_color(const litehtml::string& color) const override { return ""; }      
-    void on_mouse_event(const litehtml::element::ptr& el, litehtml::mouse_event event) override {}   
-    void get_viewport(litehtml::position& pos) const override {
-        pos.x = 0; pos.y = 0; pos.width = 1024; pos.height = 1024;
-    }
-};
+}
 
 int main(int argc, char** argv) {
-    if (argc < 3) {
-        std::cout << "Usage: html-to-svg <input.html> <output.svg>" << std::endl;
-        return 1;
-    }
+    if (argc < 3) return 1;
     std::string input_file = argv[1];
     std::string output_file = argv[2];
-    std::ifstream ifs(input_file);
+
+    std::ifstream ifs(input_file, std::ios::binary);
     if (!ifs) return 1;
     std::stringstream ss; ss << ifs.rdbuf();
-    std::string html = ss.str();
+    std::string html = convert_to_utf8(ss.str());
 
-    cairo_surface_t* surface = cairo_svg_surface_create(output_file.c_str(), 1024, 1024);
-    cairo_t* cr = cairo_create(surface);
-    svg_container container(cr);
-    litehtml::document::ptr doc = litehtml::document::createFromString(html.c_str(), &container, litehtml::master_css);
+    satori_options options;
+    options.width = argc > 3 ? std::stoi(argv[3]) : 1024;
+    options.height = argc > 4 ? std::stoi(argv[4]) : 0;
 
-    doc->render(1024);
-    int height = (int)doc->height();
+    discover_google_fonts(html, options);
 
-    cairo_set_source_rgb(cr, 1, 1, 1);
-    cairo_rectangle(cr, 0, 0, 1024, (double)height);
-    cairo_fill(cr);
-    
-    litehtml::position clip(0, 0, 1024, height);
-    doc->draw(0, 0, 0, &clip);
-    
-    cairo_destroy(cr);
-    cairo_surface_destroy(surface);
+    std::string result = satori(html, options);
+    if (result.empty()) return 1;
+
+    std::ofstream ofs(output_file, std::ios::binary);
+    ofs << result;
     return 0;
 }
