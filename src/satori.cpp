@@ -14,6 +14,7 @@
 #include <vector>
 #include <cmath>
 #include <algorithm>
+#include <set>
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -31,6 +32,7 @@ struct font_item {
     int size;
     litehtml::font_style style;
     int weight;
+    int decoration;
     const std::vector<font_instance>* instances = nullptr;
 };
 
@@ -54,6 +56,7 @@ public:
         font->size = desc.size;
         font->style = desc.style;
         font->weight = desc.weight;
+        font->decoration = desc.decoration_line;
 
         auto it = m_custom_fonts.find(font->family);
         if (it != m_custom_fonts.end()) {
@@ -105,7 +108,7 @@ public:
         font_item* font = (font_item*)hFont;
         cairo_save(m_cr);
         set_font_instance(font);
-        
+
         double width = 0;
         const char* p = text;
         while (*p) {
@@ -117,7 +120,7 @@ public:
                 width += te.x_advance;
             }
         }
-        
+
         cairo_restore(m_cr);
         return (litehtml::pixel_t)width;
     }
@@ -134,9 +137,68 @@ public:
         return res;
     }
 
+    bool is_cjk(uint32_t c) {
+        return (c >= 0x3000 && c <= 0x30FF) || // Punctuation, Hiragana, Katakana
+               (c >= 0x4E00 && c <= 0x9FFF) || // Kanji
+               (c >= 0xFF00 && c <= 0xFFEF);   // Fullwidth / Halfwidth
+    }
+
+    bool is_no_break_before(uint32_t c) {
+        switch(c) {
+            case 0x3001: case 0x3002: case 0xFF01: case 0xFF1F: case 0xFF09: case 0xFF3D: case 0xFF5D:
+            case 0x3009: case 0x300B: case 0x300D: case 0x300F: case 0x3011: case 0x3015: case 0x3017:
+            case 0x30FC: case 0xFF0C: case 0xFF0E: case 0xFF1A: case 0xFF1B:
+            case 0x0021: case 0x0029: case 0x002C: case 0x002E: case 0x003A: case 0x003B: case 0x003F:
+            case 0x005D: case 0x007D:
+            // Small kana
+            case 0x3041: case 0x3043: case 0x3045: case 0x3047: case 0x3049: case 0x3063: case 0x3083: case 0x3085: case 0x3087: case 0x308E:
+            case 0x30A1: case 0x30A3: case 0x30A5: case 0x30A7: case 0x30A9: case 0x30C3: case 0x30E3: case 0x30E5: case 0x30E7: case 0x30EE: case 0x30F5: case 0x30F6:
+                return true;
+            default: return false;
+        }
+    }
+
+    bool is_no_break_after(uint32_t c) {
+        switch(c) {
+            case 0xFF08: case 0xFF3B: case 0xFF5B: case 0x3008: case 0x300A: case 0x300C: case 0x300E:
+            case 0x3010: case 0x3014: case 0x3016:
+            case 0x0028: case 0x005B: case 0x007B:
+                return true;
+            default: return false;
+        }
+    }
+
+    void split_text(const char* text, const std::function<void(const char*)>& on_word, const std::function<void(const char*)>& on_space) override {
+        std::string word;
+        const char* p = text;
+        while (*p) {
+            const char* prev_p = p;
+            uint32_t c = decode_utf8(&p);
+            std::string s(prev_p, p - prev_p);
+
+            if (c <= ' ' && (c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f')) {
+                if (!word.empty()) { on_word(word.c_str()); word.clear(); }
+                on_space(s.c_str());
+            } else if (is_cjk(c)) {
+                if (is_no_break_before(c) && !word.empty()) {
+                    word += s;
+                } else {
+                    if (!word.empty()) { on_word(word.c_str()); word.clear(); }
+                    if (is_no_break_after(c)) {
+                        word = s;
+                    } else {
+                        on_word(s.c_str());
+                    }
+                }
+            } else {
+                word.append(s);
+            }
+        }
+        if (!word.empty()) on_word(word.c_str());
+    }
+
     bool get_glyph(font_item* font, uint32_t unicode, cairo_glyph_t* glyph) {
         if (font->instances) {
-            // Best weight match first
             const font_instance* best = nullptr;
             int min_diff = 10000;
             for (const auto& inst : *font->instances) {
@@ -149,7 +211,6 @@ public:
                 glyph->x = 0; glyph->y = 0;
                 return true;
             }
-            // Any weight match
             for (const auto& inst : *font->instances) {
                 if (FT_Get_Char_Index(inst.ft_face, unicode) != 0) {
                     cairo_set_font_face(m_cr, inst.face);
@@ -159,22 +220,19 @@ public:
                 }
             }
         }
-        // Fallback
         cairo_select_font_face(m_cr, "Meiryo",
             font->style == litehtml::font_style_italic ? CAIRO_FONT_SLANT_ITALIC : CAIRO_FONT_SLANT_NORMAL,
             font->weight > 400 ? CAIRO_FONT_WEIGHT_BOLD : CAIRO_FONT_WEIGHT_NORMAL);
-        
-        // Use cairo_scaled_font_text_to_glyphs to get glyph for system font
+
         cairo_scaled_font_t* scaled = cairo_get_scaled_font(m_cr);
         cairo_glyph_t* glyphs = NULL;
         int num_glyphs = 0;
         char utf8[5] = {0};
-        // Encode unicode back to UTF-8 for Cairo
         if (unicode < 0x80) utf8[0] = unicode;
         else if (unicode < 0x800) { utf8[0] = 0xC0 | (unicode >> 6); utf8[1] = 0x80 | (unicode & 0x3F); }
         else if (unicode < 0x10000) { utf8[0] = 0xE0 | (unicode >> 12); utf8[1] = 0x80 | ((unicode >> 6) & 0x3F); utf8[2] = 0x80 | (unicode & 0x3F); }
         else { utf8[0] = 0xF0 | (unicode >> 18); utf8[1] = 0x80 | ((unicode >> 12) & 0x3F); utf8[2] = 0x80 | ((unicode >> 6) & 0x3F); utf8[3] = 0x80 | (unicode & 0x3F); }
-        
+
         if (cairo_scaled_font_text_to_glyphs(scaled, 0, 0, utf8, -1, &glyphs, &num_glyphs, NULL, NULL, NULL) == CAIRO_STATUS_SUCCESS) {
             if (num_glyphs > 0) {
                 *glyph = glyphs[0];
@@ -207,11 +265,35 @@ public:
                 glyph.x = cur_x;
                 glyph.y = cur_y;
                 cairo_show_glyphs(m_cr, &glyph, 1);
-                
+
                 cairo_text_extents_t te;
                 cairo_glyph_extents(m_cr, &glyph, 1, &te);
                 cur_x += te.x_advance;
             }
+        }
+
+        // Draw decorations
+        if (font->decoration & litehtml::text_decoration_line_underline) {
+            double thickness = std::max(1.0, (double)font->size / 15.0);
+            cairo_set_line_width(m_cr, thickness);
+            cairo_move_to(m_cr, pos.x, cur_y + thickness * 1.5);
+            cairo_line_to(m_cr, cur_x, cur_y + thickness * 1.5);
+            cairo_stroke(m_cr);
+        }
+        if (font->decoration & litehtml::text_decoration_line_line_through) {
+            double thickness = std::max(1.0, (double)font->size / 15.0);
+            cairo_set_line_width(m_cr, thickness);
+            double y_off = fe.ascent * 0.6;
+            cairo_move_to(m_cr, pos.x, cur_y - y_off);
+            cairo_line_to(m_cr, cur_x, cur_y - y_off);
+            cairo_stroke(m_cr);
+        }
+        if (font->decoration & litehtml::text_decoration_line_overline) {
+            double thickness = std::max(1.0, (double)font->size / 15.0);
+            cairo_set_line_width(m_cr, thickness);
+            cairo_move_to(m_cr, pos.x, (double)pos.y);
+            cairo_line_to(m_cr, cur_x, (double)pos.y);
+            cairo_stroke(m_cr);
         }
 
         cairo_restore(m_cr);
@@ -353,7 +435,7 @@ public:
         features.type = litehtml::media_type_screen;
         features.width = m_width; features.height = m_height;
     }
-    void get_language(litehtml::string& language, litehtml::string& culture) const override { language = "en"; culture = "en_US"; }
+    void get_language(litehtml::string& language, litehtml::string& culture) const override { language = "ja"; culture = "ja_JP"; }
     litehtml::string resolve_color(const litehtml::string& color) const override { return ""; }
     void on_mouse_event(const litehtml::element::ptr& el, litehtml::mouse_event event) override {}
     void get_viewport(litehtml::position& pos) const override { pos.x = 0; pos.y = 0; pos.width = m_width; pos.height = m_height; }
