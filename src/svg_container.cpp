@@ -292,6 +292,70 @@ void svg_container::draw_borders(litehtml::uint_ptr hdc, const litehtml::borders
     draw_side(borders.right,  draw_pos.right() - borders.right.width/2.0, draw_pos.y, draw_pos.right() - borders.right.width/2.0, draw_pos.bottom());
 }
 
+static void add_gradient_stops(cairo_pattern_t* pat, const litehtml::background_layer::gradient_base& grad) {
+    for (const auto& stop : grad.color_points) {
+        cairo_pattern_add_color_stop_rgba(pat, (double)stop.offset, 
+            stop.color.red / 255.0, stop.color.green / 255.0, stop.color.blue / 255.0, stop.color.alpha / 255.0);
+    }
+}
+
+void svg_container::draw_linear_gradient(litehtml::uint_ptr hdc, const litehtml::background_layer& layer, const litehtml::background_layer::linear_gradient& gradient) {
+    cairo_save(m_cr);
+    litehtml::position pos = layer.border_box;
+
+    cairo_pattern_t* pat = cairo_pattern_create_linear(
+        (double)pos.x + gradient.start.x, (double)pos.y + gradient.start.y,
+        (double)pos.x + gradient.end.x, (double)pos.y + gradient.end.y);
+    
+    add_gradient_stops(pat, gradient);
+    cairo_pattern_set_extend(pat, CAIRO_EXTEND_PAD);
+
+    rounded_rectangle(m_cr, pos.x, pos.y, pos.width, pos.height, layer.border_radius);
+    cairo_set_source(m_cr, pat);
+    cairo_fill(m_cr);
+    cairo_pattern_destroy(pat);
+    cairo_restore(m_cr);
+}
+
+void svg_container::draw_radial_gradient(litehtml::uint_ptr hdc, const litehtml::background_layer& layer, const litehtml::background_layer::radial_gradient& gradient) {
+    cairo_save(m_cr);
+    litehtml::position pos = layer.border_box;
+
+    double cx = (double)pos.x + gradient.position.x;
+    double cy = (double)pos.y + gradient.position.y;
+    double rx = (double)gradient.radius.x;
+    double ry = (double)gradient.radius.y;
+
+    if (rx > 0 && ry > 0) {
+        // Create a unit radial pattern at the origin
+        cairo_pattern_t* pat = cairo_pattern_create_radial(0, 0, 0, 0, 0, 1.0);
+        
+        // Matrix maps User Space -> Pattern Space.
+        // Step 1: Translate to the gradient center (cx, cy)
+        // Step 2: Scale by (rx, ry)
+        // Inverse of this is: Translate(-cx, -cy) then Scale(1/rx, 1/ry)
+        cairo_matrix_t mat;
+        cairo_matrix_init_scale(&mat, 1.0 / rx, 1.0 / ry);
+        cairo_matrix_translate(&mat, -cx, -cy);
+        cairo_pattern_set_matrix(pat, &mat);
+
+        add_gradient_stops(pat, gradient);
+        cairo_pattern_set_extend(pat, CAIRO_EXTEND_PAD);
+
+        rounded_rectangle(m_cr, pos.x, pos.y, pos.width, pos.height, layer.border_radius);
+        cairo_set_source(m_cr, pat);
+        cairo_fill(m_cr);
+        cairo_pattern_destroy(pat);
+    }
+    cairo_restore(m_cr);
+}
+
+void svg_container::draw_conic_gradient(litehtml::uint_ptr hdc, const litehtml::background_layer& layer, const litehtml::background_layer::conic_gradient& gradient) {
+    if (!gradient.color_points.empty()) {
+        draw_solid_fill(hdc, layer, gradient.color_points[0].color);
+    }
+}
+
 void svg_container::draw_box_shadow(litehtml::uint_ptr hdc, const litehtml::shadow_vector& shadows, const litehtml::position& pos, const litehtml::border_radiuses& radius, bool inset_pass) {
     if (shadows.empty()) return;
 
