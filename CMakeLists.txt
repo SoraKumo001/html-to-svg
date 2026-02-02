@@ -1,22 +1,15 @@
-cmake_minimum_required(VERSION 3.10)
+cmake_minimum_required(VERSION 3.15)
 project(html-to-svg)
 
 set(CMAKE_CXX_STANDARD 17)
 
-# --- Force Static Runtime and Libraries ---
+# --- Force Static Runtime ---
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+
 if(MSVC)
-    # Use static runtime library (/MT) instead of DLL (/MD)
-    set(variables 
-        CMAKE_C_FLAGS_RELEASE 
-        CMAKE_C_FLAGS_DEBUG 
-        CMAKE_CXX_FLAGS_RELEASE 
-        CMAKE_CXX_FLAGS_DEBUG
-    )
-    foreach(variable ${variables})
-        if(${variable} MATCHES "/MD")
-            string(REGEX REPLACE "/MD" "/MT" ${variable} "${${variable}}")
-        endif()
-    endforeach()
+    add_compile_options(/FS /utf-8)
+    # Global warning suppressions for third-party code characteristics
+    add_compile_options(/wd4267 /wd4244) # size_t to int, 64-bit to 32-bit conversion
 endif()
 
 # Global static settings
@@ -43,7 +36,7 @@ target_include_directories(litehtml PRIVATE
 )
 
 if(MSVC)
-    target_compile_options(litehtml PRIVATE /permissive- /utf-8 /MT)
+    target_compile_options(litehtml PRIVATE /permissive- /utf-8)
 endif()
 
 # --- Dependencies ---
@@ -63,19 +56,10 @@ add_library(satori STATIC ${SATORI_SOURCES})
 target_link_libraries(satori PUBLIC litehtml cairo freetype)
 target_include_directories(satori PUBLIC src ${LITEHTML_DIR}/include cairo/src)
 if(MSVC)
-    target_compile_options(satori PRIVATE /utf-8 /MT)
+    target_compile_options(satori PRIVATE /utf-8)
     target_compile_definitions(satori PUBLIC CAIRO_WIN32_STATIC_BUILD)
 endif()
 
 # --- Main executable ---
 add_executable(html-to-svg src/main.cpp)
 target_link_libraries(html-to-svg PRIVATE satori pixman wininet)
-
-# --- Test executable ---
-add_executable(test_simple_jp test_simple_jp.cpp)
-target_link_libraries(test_simple_jp PRIVATE satori pixman wininet)
-
-if(MSVC)
-    target_compile_options(html-to-svg PRIVATE /utf-8 /MT)
-    target_compile_options(test_simple_jp PRIVATE /utf-8 /MT)
-endif()

@@ -19,7 +19,7 @@ litehtml::uint_ptr svg_container::create_font(const litehtml::font_description& 
     if (font->family == "sans-serif" || font->family == "serif" || font->family == "monospace" || font->family == "") {
          font->family = m_default_font;
     }
-    font->size = desc.size;
+    font->size = (int) desc.size;
     font->style = desc.style;
     font->weight = desc.weight;
     font->decoration = desc.decoration_line;
@@ -255,7 +255,7 @@ void svg_container::add_rounded_path(cairo_t* cr, double x, double y, double w, 
 }
 
 
-void svg_container::draw_solid_fill(litehtml::uint_ptr hdc, const litehtml::background_layer& layer, const litehtml::web_color& color) {        
+void svg_container::draw_solid_fill(litehtml::uint_ptr hdc, const litehtml::background_layer& layer, const litehtml::web_color& color) {
     cairo_save(m_cr);
     cairo_set_source_rgba(m_cr, color.red / 255.0, color.green / 255.0, color.blue / 255.0, color.alpha / 255.0);
     litehtml::position pos = layer.border_box;
@@ -301,10 +301,10 @@ void svg_container::draw_box_shadow(litehtml::uint_ptr hdc, const litehtml::shad
     for (const auto& shadow : shadows) {
         if (shadow.inset != inset_pass) continue;
 
-        double blur = shadow.blur.val();
-        double spread = shadow.spread.val();
-        double off_x = shadow.x.val();
-        double off_y = shadow.y.val();
+        double blur = (double) shadow.blur.val();
+        double spread = (double) shadow.spread.val();
+        double off_x = (double) shadow.x.val();
+        double off_y = (double) shadow.y.val();
         double r = shadow.color.red / 255.0;
         double g = shadow.color.green / 255.0;
         double b_color = shadow.color.blue / 255.0;
@@ -315,16 +315,16 @@ void svg_container::draw_box_shadow(litehtml::uint_ptr hdc, const litehtml::shad
         if (blur < 0.1) {
             if (shadow.inset) {
                 cairo_save(m_cr);
-                rounded_rectangle(m_cr, pos.x, pos.y, pos.width, pos.height, radius);
+                rounded_rectangle(m_cr, (double)pos.x, (double)pos.y, (double)pos.width, (double)pos.height, radius);
                 cairo_clip(m_cr);
                 cairo_set_source_rgba(m_cr, r, g, b_color, a);
                 cairo_set_fill_rule(m_cr, CAIRO_FILL_RULE_WINDING);
                 cairo_new_path(m_cr);
-                cairo_rectangle(m_cr, pos.x - 5000, pos.y - 5000, pos.width + 10000, pos.height + 10000);
-                double h_x = pos.x + off_x + spread;
-                double h_y = pos.y + off_y + spread;
-                double h_w = pos.width - spread * 2;
-                double h_h = pos.height - spread * 2;
+                cairo_rectangle(m_cr, (double)pos.x - 5000.0, (double)pos.y - 5000.0, (double)pos.width + 10000.0, (double)pos.height + 10000.0);
+                double h_x = (double)pos.x + off_x + spread;
+                double h_y = (double)pos.y + off_y + spread;
+                double h_w = (double)pos.width - spread * 2.0;
+                double h_h = (double)pos.height - spread * 2.0;
                 litehtml::border_radiuses sr = radius;
                 auto adj = [&](litehtml::pixel_t rv) { return (litehtml::pixel_t)std::max(0.0, (double)rv - spread); };
                 sr.top_left_x = adj(radius.top_left_x); sr.top_left_y = adj(radius.top_left_y);
@@ -336,10 +336,10 @@ void svg_container::draw_box_shadow(litehtml::uint_ptr hdc, const litehtml::shad
                 cairo_restore(m_cr);
             } else {
                 cairo_save(m_cr);
-                double x = pos.x + off_x - spread;
-                double y = pos.y + off_y - spread;
-                double w = pos.width + spread * 2;
-                double h = pos.height + spread * 2;
+                double x = (double)pos.x + off_x - spread;
+                double y = (double)pos.y + off_y - spread;
+                double w = (double)pos.width + spread * 2.0;
+                double h = (double)pos.height + spread * 2.0;
                 litehtml::border_radiuses sr = radius;
                 auto adj_ext = [&](litehtml::pixel_t rv) { return (litehtml::pixel_t)std::max(0.0, (double)rv + spread); };
                 sr.top_left_x = adj_ext(radius.top_left_x); sr.top_left_y = adj_ext(radius.top_left_y);
@@ -355,19 +355,16 @@ void svg_container::draw_box_shadow(litehtml::uint_ptr hdc, const litehtml::shad
             continue;
         }
 
-        // Blurred shadow
         int steps = 80; 
-        // More layers with carefully balanced alpha to get opacity in the center
         double layer_alpha = (a * 4.0) / (double)steps;
-        if (layer_alpha > 0.2) layer_alpha = 0.2; // Keep individual layers thin for smoothness
+        if (layer_alpha > 0.2) layer_alpha = 0.2;
 
         if (shadow.inset) {
             cairo_save(m_cr);
-            rounded_rectangle(m_cr, pos.x, pos.y, pos.width, pos.height, radius);
+            rounded_rectangle(m_cr, (double)pos.x, (double)pos.y, (double)pos.width, (double)pos.height, radius);
             cairo_clip(m_cr);
             for (int i = 0; i < steps; ++i) {
                 double ratio = (double)i / (double)(steps - 1);
-                // HTML/CSS blur standard is roughly +/- 1.0 * blur extension
                 double b_ext = (ratio * 2.0 - 1.0) * blur; 
                 double total_spread = spread + b_ext;
                 litehtml::border_radiuses sr = radius;
@@ -379,11 +376,11 @@ void svg_container::draw_box_shadow(litehtml::uint_ptr hdc, const litehtml::shad
                 cairo_set_source_rgba(m_cr, r, g, b_color, layer_alpha);
                 cairo_set_fill_rule(m_cr, CAIRO_FILL_RULE_WINDING);
                 cairo_new_path(m_cr);
-                cairo_rectangle(m_cr, pos.x - 5000, pos.y - 5000, pos.width + 10000, pos.height + 10000);
-                double h_x = pos.x + off_x + total_spread;
-                double h_y = pos.y + off_y + total_spread;
-                double h_w = pos.width - total_spread * 2;
-                double h_h = pos.height - total_spread * 2;
+                cairo_rectangle(m_cr, (double)pos.x - 5000.0, (double)pos.y - 5000.0, (double)pos.width + 10000.0, (double)pos.height + 10000.0);
+                double h_x = (double)pos.x + off_x + total_spread;
+                double h_y = (double)pos.y + off_y + total_spread;
+                double h_w = (double)pos.width - total_spread * 2.0;
+                double h_h = (double)pos.height - total_spread * 2.0;
                 if (h_w > 0 && h_h > 0) add_rounded_path(m_cr, h_x, h_y, h_w, h_h, sr, false);
                 cairo_fill(m_cr);
             }
@@ -394,10 +391,10 @@ void svg_container::draw_box_shadow(litehtml::uint_ptr hdc, const litehtml::shad
                 double ratio = (double)i / (double)(steps - 1);
                 double b_ext = (ratio * 2.0 - 1.0) * blur;
                 double total_ext = spread + b_ext; 
-                double x = pos.x + off_x - total_ext;
-                double y = pos.y + off_y - total_ext;
-                double w = pos.width + total_ext * 2;
-                double h = pos.height + total_ext * 2;
+                double x = (double)pos.x + off_x - total_ext;
+                double y = (double)pos.y + off_y - total_ext;
+                double w = (double)pos.width + total_ext * 2.0;
+                double h = (double)pos.height + total_ext * 2.0;
                 litehtml::border_radiuses sr = radius;
                 auto adj_ext = [&](litehtml::pixel_t rv) { return (litehtml::pixel_t)std::max(0.0, (double)rv + total_ext); };
                 sr.top_left_x = adj_ext(radius.top_left_x); sr.top_left_y = adj_ext(radius.top_left_y);
@@ -417,21 +414,13 @@ void svg_container::draw_box_shadow(litehtml::uint_ptr hdc, const litehtml::shad
 
 
 
-
-
-
-
-
-
-
-
 void svg_container::get_media_features(litehtml::media_features& features) const {
     features.type = litehtml::media_type_screen;
-    features.width = m_width; features.height = m_height;
+    features.width = (litehtml::pixel_t)m_width; features.height = (litehtml::pixel_t)m_height;
 }
 
 void svg_container::get_language(litehtml::string& language, litehtml::string& culture) const { language = "ja"; culture = "ja_JP"; }
 
-void svg_container::get_viewport(litehtml::position& pos) const { pos.x = 0; pos.y = 0; pos.width = m_width; pos.height = m_height; }
+void svg_container::get_viewport(litehtml::position& pos) const { pos.x = 0; pos.y = 0; pos.width = (litehtml::pixel_t)m_width; pos.height = (litehtml::pixel_t)m_height; }
 
 } // namespace satori_html

@@ -49,14 +49,14 @@ std::string satori(const std::string& html, const satori_options& options) {
         }
     }
 
-    cairo_surface_t* surface = cairo_svg_surface_create_for_stream(write_to_string, &svg_output, (double)width, (double)initial_height);      
+    cairo_surface_t* surface = cairo_svg_surface_create_for_stream(write_to_string, &svg_output, (double)width, (double)initial_height);
     cairo_t* cr = cairo_create(surface);
 
     {
         svg_container container(cr, width, initial_height, "sans-serif", custom_fonts);
         litehtml::document::ptr doc = litehtml::document::createFromString(html.c_str(), &container, litehtml::master_css);
         if (doc) {
-            doc->render(width);
+            doc->render((litehtml::pixel_t)width);
             int content_height = (int)doc->height();
             int final_height = options.height > 0 ? options.height : content_height;
 
@@ -65,7 +65,7 @@ std::string satori(const std::string& html, const satori_options& options) {
             cairo_rectangle(cr, 0, 0, (double)width, (double)final_height);
             cairo_fill(cr);
 
-            litehtml::position clip(0, 0, width, final_height);
+            litehtml::position clip(0, 0, (litehtml::pixel_t)width, (litehtml::pixel_t)final_height);
             doc->draw(0, 0, 0, &clip);
         }
     }

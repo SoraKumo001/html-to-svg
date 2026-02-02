@@ -2,3 +2,4 @@ build
 vcpkg
 tmp
 .playwright-mcp
+*.log
