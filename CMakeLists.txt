@@ -51,32 +51,31 @@ add_subdirectory(pixman)
 add_subdirectory(freetype)
 add_subdirectory(cairo)
 
+# --- Satori Library ---
+set(SATORI_SOURCES
+    src/satori.cpp
+    src/svg_container.cpp
+    src/utf8_utils.cpp
+    src/font_manager.cpp
+)
+
+add_library(satori STATIC ${SATORI_SOURCES})
+target_link_libraries(satori PUBLIC litehtml cairo freetype)
+target_include_directories(satori PUBLIC src ${LITEHTML_DIR}/include cairo/src)
+if(MSVC)
+    target_compile_options(satori PRIVATE /utf-8 /MT)
+    target_compile_definitions(satori PUBLIC CAIRO_WIN32_STATIC_BUILD)
+endif()
+
 # --- Main executable ---
-add_executable(html-to-svg src/main.cpp src/satori.cpp)
+add_executable(html-to-svg src/main.cpp)
+target_link_libraries(html-to-svg PRIVATE satori pixman wininet)
 
-target_link_libraries(html-to-svg PRIVATE
-    litehtml
-    cairo
-    freetype
-    pixman
-    wininet
-)
-
-target_include_directories(html-to-svg PRIVATE
-    src
-    ${LITEHTML_DIR}/include
-    cairo/src
-)
+# --- Test executable ---
+add_executable(test_simple_jp test_simple_jp.cpp)
+target_link_libraries(test_simple_jp PRIVATE satori pixman wininet)
 
 if(MSVC)
     target_compile_options(html-to-svg PRIVATE /utf-8 /MT)
-    target_compile_definitions(html-to-svg PRIVATE CAIRO_WIN32_STATIC_BUILD)
-endif()
-
-add_executable(test_simple_jp test_simple_jp.cpp src/satori.cpp)
-target_link_libraries(test_simple_jp PRIVATE litehtml cairo freetype pixman wininet)
-target_include_directories(test_simple_jp PRIVATE src ${LITEHTML_DIR}/include cairo/src)
-if(MSVC)
     target_compile_options(test_simple_jp PRIVATE /utf-8 /MT)
-    target_compile_definitions(test_simple_jp PRIVATE CAIRO_WIN32_STATIC_BUILD)
 endif()

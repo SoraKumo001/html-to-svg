@@ -1,0 +1,34 @@
+#ifndef FONT_MANAGER_H
+#define FONT_MANAGER_H
+
+#include <string>
+#include <vector>
+#include <map>
+#include <cairo.h>
+#include <ft2build.h>
+#include FT_FREETYPE_H
+#include <litehtml.h>
+
+namespace satori_html {
+
+struct font_instance {
+    cairo_font_face_t* face;
+    FT_Face ft_face;
+    int weight;
+    bool italic;
+};
+
+struct font_item {
+    std::string family;
+    int size;
+    litehtml::font_style style;
+    int weight;
+    int decoration;
+    const std::vector<font_instance>* instances = nullptr;
+};
+
+void ft_done_face(void* data);
+
+} // namespace satori_html
+
+#endif // FONT_MANAGER_H
