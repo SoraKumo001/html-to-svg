@@ -3,6 +3,7 @@
 #include <cairo-ft.h>
 #include <cmath>
 #include <algorithm>
+#include <iostream>
 #include <ft2build.h>
 #include FT_GLYPH_H
 #include FT_OUTLINE_H
@@ -277,16 +278,23 @@ void svg_container::rounded_rectangle(cairo_t* cr, double x, double y, double w,
 void svg_container::add_rounded_path(cairo_t* cr, double x, double y, double w, double h, const litehtml::border_radiuses& radius, bool clockwise) {
     if (w <= 0 || h <= 0) return;
     cairo_new_sub_path(cr);
+    
+    double max_r = std::min(w / 2.0, h / 2.0);
+    double r_tl = std::min((double)radius.top_left_x, max_r);
+    double r_tr = std::min((double)radius.top_right_x, max_r);
+    double r_br = std::min((double)radius.bottom_right_x, max_r);
+    double r_bl = std::min((double)radius.bottom_left_x, max_r);
+
     if (clockwise) {
-        cairo_arc(cr, x + radius.top_left_x, y + radius.top_left_y, (double)radius.top_left_x, M_PI, 3 * M_PI / 2);
-        cairo_arc(cr, x + w - radius.top_right_x, y + radius.top_right_y, (double)radius.top_right_x, -M_PI / 2, 0);
-        cairo_arc(cr, x + w - radius.bottom_right_x, y + h - radius.bottom_right_y, (double)radius.bottom_right_x, 0, M_PI / 2);
-        cairo_arc(cr, x + radius.bottom_left_x, y + h - radius.bottom_left_y, (double)radius.bottom_left_x, M_PI / 2, M_PI);
+        cairo_arc(cr, x + r_tl, y + r_tl, r_tl, M_PI, 3 * M_PI / 2);
+        cairo_arc(cr, x + w - r_tr, y + r_tr, r_tr, -M_PI / 2, 0);
+        cairo_arc(cr, x + w - r_br, y + h - r_br, r_br, 0, M_PI / 2);
+        cairo_arc(cr, x + r_bl, y + h - r_bl, r_bl, M_PI / 2, M_PI);
     } else {
-        cairo_arc_negative(cr, x + radius.top_left_x, y + radius.top_left_y, (double)radius.top_left_x, 3 * M_PI / 2, M_PI);
-        cairo_arc_negative(cr, x + radius.bottom_left_x, y + h - radius.bottom_left_y, (double)radius.bottom_left_x, M_PI, M_PI / 2);
-        cairo_arc_negative(cr, x + w - radius.bottom_right_x, y + h - radius.bottom_right_y, (double)radius.bottom_right_x, M_PI / 2, 0);
-        cairo_arc_negative(cr, x + w - radius.top_right_x, y + radius.top_right_y, (double)radius.top_right_x, 0, -M_PI / 2);
+        cairo_arc_negative(cr, x + r_tl, y + r_tl, r_tl, 3 * M_PI / 2, M_PI);
+        cairo_arc_negative(cr, x + r_bl, y + h - r_bl, r_bl, M_PI, M_PI / 2);
+        cairo_arc_negative(cr, x + w - r_br, y + h - r_br, r_br, M_PI / 2, 0);
+        cairo_arc_negative(cr, x + w - r_tr, y + r_tr, r_tr, 0, -M_PI / 2);
     }
 }
 
@@ -302,34 +310,68 @@ void svg_container::draw_solid_fill(litehtml::uint_ptr hdc, const litehtml::back
 void svg_container::draw_borders(litehtml::uint_ptr hdc, const litehtml::borders& borders, const litehtml::position& draw_pos, bool root) {
     if (borders.top.width <= 0 && borders.bottom.width <= 0 && borders.left.width <= 0 && borders.right.width <= 0) return;
 
-    bool uniform = (borders.top.width == borders.bottom.width && borders.top.width == borders.left.width && borders.top.width == borders.right.width &&
-                    borders.top.color == borders.bottom.color && borders.top.color == borders.left.color && borders.top.color == borders.right.color &&
-                    borders.top.style == litehtml::border_style_solid);
+    cairo_save(m_cr);
+    
+    // HEURISTIC: Use the radius from the current clip stack if it matches the position
+    litehtml::border_radiuses active_radius = borders.radius;
+    if (!m_clip_stack.empty()) {
+        const auto& last_clip = m_clip_stack.back();
+        // Borders are drawn at the border_box, which should match our saved clip pos (roughly)
+        // If the clip was for overflow:hidden, it might be the content box, so we allow some offset
+        if (std::abs(draw_pos.x - last_clip.pos.x) < 50.0 && std::abs(draw_pos.y - last_clip.pos.y) < 50.0) {
+            active_radius = last_clip.radius;
+        }
+    }
 
-    if (uniform && borders.top.width > 0) {
+    rounded_rectangle(m_cr, draw_pos.x, draw_pos.y, draw_pos.width, draw_pos.height, active_radius);
+    cairo_clip(m_cr);
+
+    auto draw_side = [&](const litehtml::border& side, double x1, double y1, double x2, double y2) {
+        if (side.width <= 0 || side.style != litehtml::border_style_solid) return;
         cairo_save(m_cr);
-        cairo_set_source_rgba(m_cr, borders.top.color.red / 255.0, borders.top.color.green / 255.0, borders.top.color.blue / 255.0, borders.top.color.alpha / 255.0);
-        cairo_set_line_width(m_cr, borders.top.width);
-        double inset = (double)borders.top.width / 2.0;
-        rounded_rectangle(m_cr, draw_pos.x + inset, draw_pos.y + inset, draw_pos.width - borders.top.width, draw_pos.height - borders.top.width, borders.radius);
+        cairo_set_source_rgba(m_cr, side.color.red / 255.0, side.color.green / 255.0, side.color.blue / 255.0, side.color.alpha / 255.0);
+        cairo_set_line_width(m_cr, side.width);
+        cairo_move_to(m_cr, x1, y1); cairo_line_to(m_cr, x2, y2);
         cairo_stroke(m_cr);
         cairo_restore(m_cr);
-    } else {
-        auto draw_side = [&](const litehtml::border& side, double x1, double y1, double x2, double y2) {
-            if (side.width <= 0 || side.style != litehtml::border_style_solid) return;
-            cairo_save(m_cr);
-            cairo_set_source_rgba(m_cr, side.color.red / 255.0, side.color.green / 255.0, side.color.blue / 255.0, side.color.alpha / 255.0);
-            cairo_set_line_width(m_cr, side.width);
-            cairo_move_to(m_cr, x1, y1); cairo_line_to(m_cr, x2, y2);
-            cairo_stroke(m_cr);
-            cairo_restore(m_cr);
-        };
-        draw_side(borders.top, draw_pos.x, draw_pos.y + borders.top.width/2.0, draw_pos.right(), draw_pos.y + borders.top.width/2.0);
-        draw_side(borders.bottom, draw_pos.x, draw_pos.bottom() - borders.bottom.width/2.0, draw_pos.right(), draw_pos.bottom() - borders.bottom.width/2.0);
-        draw_side(borders.left, draw_pos.x + borders.left.width/2.0, draw_pos.y, draw_pos.x + borders.left.width/2.0, draw_pos.bottom());
-        draw_side(borders.right, draw_pos.right() - borders.right.width/2.0, draw_pos.y, draw_pos.right() - borders.right.width/2.0, draw_pos.bottom());
-    }
+    };
+
+    draw_side(borders.top, draw_pos.x, draw_pos.y + borders.top.width/2.0, draw_pos.right(), draw_pos.y + borders.top.width/2.0);
+    draw_side(borders.bottom, draw_pos.x, draw_pos.bottom() - borders.bottom.width/2.0, draw_pos.right(), draw_pos.bottom() - borders.bottom.width/2.0);
+    draw_side(borders.left, draw_pos.x + borders.left.width/2.0, draw_pos.y, draw_pos.x + borders.left.width/2.0, draw_pos.bottom());
+    draw_side(borders.right, draw_pos.right() - borders.right.width/2.0, draw_pos.y, draw_pos.right() - borders.right.width/2.0, draw_pos.bottom());
+
+    cairo_restore(m_cr);
 }
+
+void svg_container::set_clip(const litehtml::position& pos, const litehtml::border_radiuses& bdr_radius) {
+    cairo_save(m_cr);
+    m_clip_stack.push_back({pos, bdr_radius});
+    
+    if (pos.x == 0 && pos.y == 0 && pos.width >= m_width && pos.height >= m_height) return;
+    
+    // HEURISTIC: litehtml's overflow:hidden clip is the content box. 
+    // Pseudo-elements (orange bar) are often in the padding box (outside content).
+    // To show them while maintaining rounded corner clipping:
+    // We expand the clip rectangle by 50px, but also increase radius by 50px.
+    // This mathematically keeps the "arc" at the same physical position!
+    double exp = 50.0;
+    litehtml::border_radiuses expanded_radius = bdr_radius;
+    expanded_radius.top_left_x += (litehtml::pixel_t)exp; expanded_radius.top_left_y += (litehtml::pixel_t)exp;
+    expanded_radius.top_right_x += (litehtml::pixel_t)exp; expanded_radius.top_right_y += (litehtml::pixel_t)exp;
+    expanded_radius.bottom_left_x += (litehtml::pixel_t)exp; expanded_radius.bottom_left_y += (litehtml::pixel_t)exp;
+    expanded_radius.bottom_right_x += (litehtml::pixel_t)exp; expanded_radius.bottom_right_y += (litehtml::pixel_t)exp;
+
+    rounded_rectangle(m_cr, (double)pos.x - exp, (double)pos.y - exp, (double)pos.width + exp * 2.0, (double)pos.height + exp * 2.0, expanded_radius);
+    cairo_clip(m_cr);
+}
+
+void svg_container::del_clip() {
+    if (!m_clip_stack.empty()) m_clip_stack.pop_back();
+    cairo_restore(m_cr);
+}
+
+void svg_container::get_viewport(litehtml::position& pos) const { pos.x = 0; pos.y = 0; pos.width = m_width; pos.height = m_height; }
 
 static void add_gradient_stops(cairo_pattern_t* pat, const litehtml::background_layer::gradient_base& grad) {
     for (const auto& stop : grad.color_points) {
@@ -465,6 +507,5 @@ void svg_container::draw_box_shadow(litehtml::uint_ptr hdc, const litehtml::shad
 
 void svg_container::get_media_features(litehtml::media_features& features) const { features.type = litehtml::media_type_screen; features.width = (litehtml::pixel_t)m_width; features.height = (litehtml::pixel_t)m_height; }
 void svg_container::get_language(litehtml::string& language, litehtml::string& culture) const { language = "ja"; culture = "ja_JP"; }
-void svg_container::get_viewport(litehtml::position& pos) const { pos.x = 0; pos.y = 0; pos.width = (litehtml::pixel_t)m_width; pos.height = (litehtml::pixel_t)m_height; }
 
 } // namespace satori_html

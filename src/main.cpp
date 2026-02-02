@@ -138,7 +138,7 @@ std::vector<std::wstring> split_families(const std::string& family) {
 
     std::wstringstream ss(family_w);
     std::wstring item;
-    const wchar_t* trim_chars = L" \t\r\n\"'";
+    const wchar_t* trim_chars = L" \t\r\n\"'" ;
     while (std::getline(ss, item, L',')) {
         size_t first = item.find_first_not_of(trim_chars);
         if (std::wstring::npos == first) continue;
@@ -150,7 +150,8 @@ std::vector<std::wstring> split_families(const std::string& family) {
 
 std::vector<unsigned char> windows_font_loader(const std::string& family, int weight, bool italic) {
     static bool init_db = []() { g_font_db.initialize(); return true; }() ;
-    
+    std::cout << "Font Request: " << family << " (weight=" << weight << ")" << std::endl;
+
     auto families = split_families(family);
     families.push_back(L"meiryo");
     families.push_back(L"yu gothic");
@@ -164,6 +165,7 @@ std::vector<unsigned char> windows_font_loader(const std::string& family, int we
 
         auto data = g_font_db.find_font(target, weight, italic);
         if (!data.empty()) {
+            std::wcout << L"  -> Selected: " << target << std::endl;
             return data;
         }
     }
