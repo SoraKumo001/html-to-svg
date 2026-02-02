@@ -3,12 +3,14 @@
 #include <sstream>
 #include <string>
 #include <vector>
+#include <map>
 #include <windows.h>
 #include <wininet.h>
-#include <regex>
+#include <shlobj.h>
 #include "satori.h"
 
 #pragma comment(lib, "wininet.lib")
+#pragma comment(lib, "shell32.lib")
 
 std::vector<unsigned char> download_url(const std::string& url, const std::string& user_agent = "Mozilla/5.0") {
     std::vector<unsigned char> data;
@@ -18,8 +20,7 @@ std::vector<unsigned char> download_url(const std::string& url, const std::strin
     if (!hUrl) { InternetCloseHandle(hInternet); return data; }
     char buffer[8192]; DWORD bytesRead = 0;
     while (InternetReadFile(hUrl, buffer, sizeof(buffer), &bytesRead) && bytesRead > 0) {
-        unsigned char* b = (unsigned char*)buffer;
-        data.insert(data.end(), b, b + bytesRead);
+        data.insert(data.end(), (unsigned char*)buffer, (unsigned char*)buffer + bytesRead);
     }
     InternetCloseHandle(hUrl); InternetCloseHandle(hInternet);
     return data;
@@ -27,15 +28,8 @@ std::vector<unsigned char> download_url(const std::string& url, const std::strin
 
 std::string convert_to_utf8(const std::string& str) {
     if (str.empty()) return "";
-    if (str.size() >= 3 && (unsigned char)str[0] == 0xEF && (unsigned char)str[1] == 0xBB && (unsigned char)str[2] == 0xBF) {
-        return str.substr(3);
-    }
-    
-    // Strict UTF-8 check
     int nw = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, str.c_str(), (int)str.size(), NULL, 0);
     if (nw > 0) return str;
-
-    // Try CP932
     nw = MultiByteToWideChar(932, 0, str.c_str(), (int)str.size(), NULL, 0);
     if (nw > 0) {
         std::vector<wchar_t> wbuf(nw);
@@ -45,67 +39,75 @@ std::string convert_to_utf8(const std::string& str) {
         WideCharToMultiByte(CP_UTF8, 0, wbuf.data(), nw, &res[0], n8, NULL, NULL);
         return res;
     }
-
     return str;
 }
 
-void discover_google_fonts(const std::string& html, satori_options& options) {
-    static const std::regex link_regex(R"(<link[^>]+href=["'](https://fonts\.googleapis\.com/css2?[^"']+)["'])");
-    static const std::regex face_regex(R"(@font-face\s*\{([^}]+)\})");
-    static const std::regex family_regex(R"(font-family:\s*['"]?([^'";]+)['"]?)");
-    static const std::regex url_regex(R"(src:\s*url\((https://[^)]+)\))");
-    static const std::regex weight_regex(R"(font-weight:\s*(\d+))");
+std::vector<unsigned char> read_font_file(const std::wstring& path) {
+    std::ifstream ifs(path, std::ios::binary);
+    if (!ifs) return {};
+    return std::vector<unsigned char>((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
+}
 
-    auto words_begin = std::sregex_iterator(html.begin(), html.end(), link_regex);
-    auto end_iter = std::sregex_iterator();
+void discover_system_fonts(satori_options& options) {
+    HKEY hKey;
+    wchar_t bs = (wchar_t)0x5C;
+    std::wstring keyPath = L"SOFTWARE"; keyPath += bs; keyPath += L"Microsoft"; keyPath += bs;
+    keyPath += L"Windows NT"; keyPath += bs; keyPath += L"CurrentVersion"; keyPath += bs; keyPath += L"Fonts";
+    
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, keyPath.c_str(), 0, KEY_READ, &hKey) != ERROR_SUCCESS) return;
 
-    for (std::sregex_iterator i = words_begin; i != end_iter; ++i) {
-        std::string css_url = (*i)[1].str();
-        // Use an old User Agent to force Google Fonts to return TTF instead of WOFF2
-        // FreeType doesn't support WOFF2 by default without brotli.
-        auto css_data = download_url(css_url, "Mozilla/4.0 (compatible; MSIE 8.0; Windows NT 6.0; Trident/4.0)");
-        std::string css_content((const char*)css_data.data(), css_data.size());
-        if (css_content.empty()) continue;
+    wchar_t font_dir[MAX_PATH];
+    SHGetSpecialFolderPathW(NULL, font_dir, CSIDL_FONTS, FALSE);
+    std::wstring font_dir_s = font_dir;
+    if (font_dir_s.back() != bs) font_dir_s += bs;
 
-        auto face_begin = std::sregex_iterator(css_content.begin(), css_content.end(), face_regex);
-        for (std::sregex_iterator j = face_begin; j != end_iter; ++j) {
-            std::string block = (*j)[1].str();
-            std::string family, url;
-            int weight = 400;
-            std::smatch m;
-            if (std::regex_search(block, m, family_regex)) family = m[1].str();
-            if (std::regex_search(block, m, url_regex)) url = m[1].str();
-            if (std::regex_search(block, m, weight_regex)) weight = std::stoi(m[1].str());
+    wchar_t vName[512], vData[1024];
+    DWORD vNameSize, vDataSize, type;
 
-            if (!family.empty() && !url.empty()) {
-                auto data = download_url(url); // Fonts themselves can be downloaded with standard UA
-                if (!data.empty()) options.fonts.push_back({family, data, weight, false});
-                if (options.fonts.size() >= 100) return;
+    for (DWORD i = 0; ; ++i) {
+        vNameSize = 512; vDataSize = 1024 * sizeof(wchar_t);
+        if (RegEnumValueW(hKey, i, vName, &vNameSize, NULL, &type, (LPBYTE)vData, &vDataSize) != ERROR_SUCCESS) break;
+
+        std::wstring name = vName, file = vData;
+        bool match = (name.find(L"Meiryo") != std::wstring::npos || name.find(L"MS Gothic") != std::wstring::npos || 
+                     name.find(L"MS Mincho") != std::wstring::npos || name.find(L"Yu Gothic") != std::wstring::npos ||
+                     name.find(L"Arial") != std::wstring::npos || name.find(L"Segoe UI") != std::wstring::npos);
+        
+        if (match) {
+            std::wstring full_path = file;
+            if (file.find(L":") == std::wstring::npos) full_path = font_dir_s + file;
+            auto data = read_font_file(full_path);
+            if (!data.empty()) {
+                std::string family = "sans-serif";
+                if (name.find(L"Meiryo") != std::wstring::npos) family = "Meiryo";
+                else if (name.find(L"MS Gothic") != std::wstring::npos) family = "MS Gothic";
+                else if (name.find(L"MS Mincho") != std::wstring::npos) family = "MS Mincho";
+                else if (name.find(L"Yu Gothic") != std::wstring::npos) family = "Yu Gothic";
+                else if (name.find(L"Arial") != std::wstring::npos) family = "Arial";
+                else if (name.find(L"Segoe UI") != std::wstring::npos) family = "Segoe UI";
+
+                int weight = (name.find(L"Bold") != std::wstring::npos) ? 700 : 400;
+                options.fonts.push_back({family, data, weight, name.find(L"Italic") != std::wstring::npos});
             }
         }
     }
+    RegCloseKey(hKey);
 }
 
 int main(int argc, char** argv) {
     if (argc < 3) return 1;
-    std::string input_file = argv[1];
-    std::string output_file = argv[2];
-
-    std::ifstream ifs(input_file, std::ios::binary);
+    std::string in_f = argv[1], out_f = argv[2];
+    std::ifstream ifs(in_f, std::ios::binary);
     if (!ifs) return 1;
     std::stringstream ss; ss << ifs.rdbuf();
     std::string html = convert_to_utf8(ss.str());
-
-    satori_options options;
-    options.width = argc > 3 ? std::stoi(argv[3]) : 1024;
-    options.height = argc > 4 ? std::stoi(argv[4]) : 0;
-
-    discover_google_fonts(html, options);
-
-    std::string result = satori(html, options);
-    if (result.empty()) return 1;
-
-    std::ofstream ofs(output_file, std::ios::binary);
-    ofs << result;
+    satori_options opt;
+    opt.width = argc > 3 ? std::stoi(argv[3]) : 1024;
+    opt.height = argc > 4 ? std::stoi(argv[4]) : 0;
+    discover_system_fonts(opt);
+    std::string res = satori(html, opt);
+    if (res.empty()) return 1;
+    std::ofstream ofs(out_f, std::ios::binary);
+    ofs << res;
     return 0;
 }
