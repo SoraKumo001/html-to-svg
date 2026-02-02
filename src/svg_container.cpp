@@ -3,6 +3,11 @@
 #include <cairo-ft.h>
 #include <cmath>
 #include <algorithm>
+#include <ft2build.h>
+#include FT_GLYPH_H
+#include FT_OUTLINE_H
+#include FT_SYNTHESIS_H
+#include FT_MULTIPLE_MASTERS_H
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -39,7 +44,7 @@ litehtml::uint_ptr svg_container::create_font(const litehtml::font_description& 
         for (const auto& inst : family_cache) {
             if (inst.weight == font->weight && inst.italic == italic) { found = true; break; }
         }
-        
+
         if (!found) {
             std::vector<unsigned char> data = m_font_loader(font->family, font->weight, italic);
             if (!data.empty()) {
@@ -47,6 +52,18 @@ litehtml::uint_ptr svg_container::create_font(const litehtml::font_description& 
                 unsigned char* buf = new unsigned char[data.size()];
                 memcpy(buf, data.data(), data.size());
                 if (FT_New_Memory_Face(m_ft_lib, buf, (FT_Long)data.size(), 0, &face) == 0) {
+                    FT_MM_Var* mm_var = nullptr;
+                    if (FT_Get_MM_Var(face, &mm_var) == 0) {
+                        for (FT_UInt i = 0; i < mm_var->num_axis; ++i) {
+                            if (mm_var->axis[i].tag == FT_MAKE_TAG('w', 'g', 'h', 't')) {
+                                FT_Fixed coords = (FT_Fixed)(font->weight << 16);
+                                FT_Set_Var_Design_Coordinates(face, 1, &coords);
+                                break;
+                            }
+                        }
+                        FT_Done_MM_Var(m_ft_lib, mm_var);
+                    }
+
                     cairo_font_face_t* font_face = cairo_ft_font_face_create_for_ft_face(face, 0);
                     static const cairo_user_data_key_t key = {0};
                     cairo_font_face_set_user_data(font_face, &key, face, ft_done_face);
@@ -75,34 +92,37 @@ void svg_container::delete_font(litehtml::uint_ptr hFont) {
     if (hFont) delete (font_item*)hFont;
 }
 
+const font_instance* svg_container::get_best_instance(font_item* font) {
+    if (!font->instances || font->instances->empty()) return nullptr;
+    const font_instance* best = nullptr;
+    int min_diff = 10000;
+    for (const auto& inst : *font->instances) {
+        int diff = std::abs(inst.weight - font->weight);
+        if (diff < min_diff) { min_diff = diff; best = &inst; }
+    }
+    return best;
+}
+
 void svg_container::set_font_instance(font_item* font) {
     bool set = false;
-    if (font->instances && !font->instances->empty()) {
-        const font_instance* best = nullptr;
-        int min_diff = 10000;
-        for (const auto& inst : *font->instances) {
-            int diff = std::abs(inst.weight - font->weight);
-            if (diff < min_diff) { min_diff = diff; best = &inst; }
-        }
-        if (best) {
-            cairo_set_font_face(m_cr, best->face);
-            set = true;
-        }
+    const font_instance* best = get_best_instance(font);
+    if (best) {
+        cairo_set_font_face(m_cr, best->face);
+        set = true;
     }
+    
     if (!set) {
         cairo_select_font_face(m_cr, font->family.c_str(),
             font->style == litehtml::font_style_italic ? CAIRO_FONT_SLANT_ITALIC : CAIRO_FONT_SLANT_NORMAL,
             font->weight > 400 ? CAIRO_FONT_WEIGHT_BOLD : CAIRO_FONT_WEIGHT_NORMAL);
     }
-    
-    // Apply synthesized italics if requested but not present in the font data
+
     cairo_matrix_t font_matrix;
     cairo_matrix_init_scale(&font_matrix, (double)font->size, (double)font->size);
-    if (font->style == litehtml::font_style_italic) {
-        // Shear matrix for synthesized italic (roughly 12 degrees)
+    if (font->style == litehtml::font_style_italic && (!best || !best->italic)) {
         cairo_matrix_t shear;
         cairo_matrix_init_identity(&shear);
-        shear.xy = -0.212; // -tan(12 degrees)
+        shear.xy = -0.212; 
         cairo_matrix_multiply(&font_matrix, &font_matrix, &shear);
     }
     cairo_set_font_matrix(m_cr, &font_matrix);
@@ -150,20 +170,14 @@ void svg_container::split_text(const char* text, const std::function<void(const 
 }
 
 bool svg_container::get_glyph(font_item* font, uint32_t unicode, cairo_glyph_t* glyph) {
-    if (font->instances) {
-        const font_instance* best = nullptr;
-        int min_diff = 10000;
-        for (const auto& inst : *font->instances) {
-            int diff = std::abs(inst.weight - font->weight);
-            if (diff < min_diff) { min_diff = diff; best = &inst; }
-        }
-        if (best && FT_Get_Char_Index(best->ft_face, unicode) != 0) {
-            cairo_set_font_face(m_cr, best->face);
-            glyph->index = FT_Get_Char_Index(best->ft_face, unicode);
-            glyph->x = 0; glyph->y = 0;
-            return true;
-        }
+    const font_instance* best = get_best_instance(font);
+    if (best && FT_Get_Char_Index(best->ft_face, unicode) != 0) {
+        cairo_set_font_face(m_cr, best->face);
+        glyph->index = FT_Get_Char_Index(best->ft_face, unicode);
+        glyph->x = 0; glyph->y = 0;
+        return true;
     }
+    
     cairo_select_font_face(m_cr, font->family.c_str(),
         font->style == litehtml::font_style_italic ? CAIRO_FONT_SLANT_ITALIC : CAIRO_FONT_SLANT_NORMAL,
         font->weight > 400 ? CAIRO_FONT_WEIGHT_BOLD : CAIRO_FONT_WEIGHT_NORMAL);
@@ -181,7 +195,7 @@ bool svg_container::get_glyph(font_item* font, uint32_t unicode, cairo_glyph_t* 
     return false;
 }
 
-void svg_container::draw_text(litehtml::uint_ptr hdc, const char* text, litehtml::uint_ptr hFont, litehtml::web_color color, const litehtml::position& pos) {
+void svg_container::draw_text(litehtml::uint_ptr hdc, const char* text, litehtml::uint_ptr hFont, litehtml::web_color color, const litehtml::position& pos) {    
     if (!hFont) return;
     font_item* font = (font_item*)hFont;
     cairo_save(m_cr);
@@ -189,6 +203,10 @@ void svg_container::draw_text(litehtml::uint_ptr hdc, const char* text, litehtml
     cairo_font_extents_t fe;
     set_font_instance(font);
     cairo_font_extents(m_cr, &fe);
+    
+    const font_instance* best = get_best_instance(font);
+    bool need_embolden = (font->weight > 500 && (!best || best->weight <= 500));
+
     double cur_x = pos.x;
     double cur_y = (double)pos.y + fe.ascent;
     const char* p = text;
@@ -197,18 +215,38 @@ void svg_container::draw_text(litehtml::uint_ptr hdc, const char* text, litehtml
         cairo_glyph_t glyph;
         if (get_glyph(font, unicode, &glyph)) {
             glyph.x = cur_x; glyph.y = cur_y;
-            cairo_show_glyphs(m_cr, &glyph, 1);
+            
+            if (need_embolden && best) {
+                cairo_save(m_cr);
+                cairo_glyph_path(m_cr, &glyph, 1);
+                cairo_fill_preserve(m_cr);
+                cairo_set_line_width(m_cr, (double)font->size * 0.04); 
+                cairo_stroke(m_cr);
+                cairo_restore(m_cr);
+            } else {
+                cairo_show_glyphs(m_cr, &glyph, 1);
+            }
+            
             cairo_text_extents_t te; cairo_glyph_extents(m_cr, &glyph, 1, &te);
             cur_x += te.x_advance;
         }
     }
+
+    double line_thickness = std::max(1.0, (double)font->size / 15.0);
+    cairo_set_line_width(m_cr, line_thickness);
+
     if (font->decoration & litehtml::text_decoration_line_underline) {
-        double thickness = std::max(1.0, (double)font->size / 15.0);
-        cairo_set_line_width(m_cr, thickness);
-        cairo_move_to(m_cr, pos.x, cur_y + thickness * 1.5);
-        cairo_line_to(m_cr, cur_x, cur_y + thickness * 1.5);
+        cairo_move_to(m_cr, pos.x, cur_y + line_thickness * 1.5);
+        cairo_line_to(m_cr, cur_x, cur_y + line_thickness * 1.5);
         cairo_stroke(m_cr);
     }
+    if (font->decoration & litehtml::text_decoration_line_line_through) {
+        double strike_y = cur_y - fe.ascent * 0.3; // Approximately middle of x-height
+        cairo_move_to(m_cr, pos.x, strike_y);
+        cairo_line_to(m_cr, cur_x, strike_y);
+        cairo_stroke(m_cr);
+    }
+
     cairo_restore(m_cr);
 }
 
@@ -264,7 +302,7 @@ void svg_container::draw_borders(litehtml::uint_ptr hdc, const litehtml::borders
 
 static void add_gradient_stops(cairo_pattern_t* pat, const litehtml::background_layer::gradient_base& grad) {
     for (const auto& stop : grad.color_points) {
-        cairo_pattern_add_color_stop_rgba(pat, (double)stop.offset, 
+        cairo_pattern_add_color_stop_rgba(pat, (double)stop.offset,
             stop.color.red / 255.0, stop.color.green / 255.0, stop.color.blue / 255.0, stop.color.alpha / 255.0);
     }
 }
@@ -310,7 +348,7 @@ void svg_container::draw_box_shadow(litehtml::uint_ptr hdc, const litehtml::shad
     if (shadows.empty()) return;
     for (const auto& shadow : shadows) {
         if (shadow.inset != inset_pass) continue;
-        double blur = (double) shadow.blur.val(), spread = (double) shadow.spread.val(), off_x = (double) shadow.x.val(), off_y = (double) shadow.y.val();
+        double blur = (double) shadow.blur.val(), spread = (double) shadow.spread.val(), off_x = (double) shadow.x.val(), off_y = (double) shadow.y.val();       
         double r = shadow.color.red / 255.0, g = shadow.color.green / 255.0, b = shadow.color.blue / 255.0, a_orig = shadow.color.alpha / 255.0;
         if (a_orig <= 0) continue;
         cairo_save(m_cr);

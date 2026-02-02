@@ -22,13 +22,13 @@ class svg_container : public litehtml::document_container {
     FT_Library m_ft_lib;
 
 public:
-    svg_container(cairo_t* cr, int width, int height, const std::string& default_font, font_loader_t loader, FT_Library ft_lib);   
+    svg_container(cairo_t* cr, int width, int height, const std::string& default_font, font_loader_t loader, FT_Library ft_lib);
     virtual ~svg_container();
 
-    litehtml::uint_ptr create_font(const litehtml::font_description& desc, const litehtml::document* doc, litehtml::font_metrics* fm) override;
+    litehtml::uint_ptr create_font(const litehtml::font_description& desc, const litehtml::document* doc, litehtml::font_metrics* fm) override;   
     void delete_font(litehtml::uint_ptr hFont) override;
     litehtml::pixel_t text_width(const char* text, litehtml::uint_ptr hFont) override;
-    void draw_text(litehtml::uint_ptr hdc, const char* text, litehtml::uint_ptr hFont, litehtml::web_color color, const litehtml::position& pos) override;       
+    void draw_text(litehtml::uint_ptr hdc, const char* text, litehtml::uint_ptr hFont, litehtml::web_color color, const litehtml::position& pos) override;
     void split_text(const char* text, const std::function<void(const char*)>& on_word, const std::function<void(const char*)>& on_space) override;
 
     litehtml::pixel_t pt_to_px(float pt) const override;
@@ -65,6 +65,7 @@ public:
     void update_size(int width, int height) { m_width = width; m_height = height; }
 
 private:
+    const font_instance* get_best_instance(font_item* font);
     void set_font_instance(font_item* font);
     bool get_glyph(font_item* font, uint32_t unicode, cairo_glyph_t* glyph);
     void rounded_rectangle(cairo_t* cr, double x, double y, double w, double h, const litehtml::border_radiuses& radius);
