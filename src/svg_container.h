@@ -18,13 +18,13 @@ class svg_container : public litehtml::document_container {
     const std::map<std::string, std::vector<font_instance>>& m_custom_fonts;
 
 public:
-    svg_container(cairo_t* cr, int width, int height, const std::string& default_font, const std::map<std::string, std::vector<font_instance>>& custom_fonts);
+    svg_container(cairo_t* cr, int width, int height, const std::string& default_font, const std::map<std::string, std::vector<font_instance>>& custom_fonts);   
     virtual ~svg_container() = default;
 
     litehtml::uint_ptr create_font(const litehtml::font_description& desc, const litehtml::document* doc, litehtml::font_metrics* fm) override;
     void delete_font(litehtml::uint_ptr hFont) override;
     litehtml::pixel_t text_width(const char* text, litehtml::uint_ptr hFont) override;
-    void draw_text(litehtml::uint_ptr hdc, const char* text, litehtml::uint_ptr hFont, litehtml::web_color color, const litehtml::position& pos) override;
+    void draw_text(litehtml::uint_ptr hdc, const char* text, litehtml::uint_ptr hFont, litehtml::web_color color, const litehtml::position& pos) override;       
     void split_text(const char* text, const std::function<void(const char*)>& on_word, const std::function<void(const char*)>& on_space) override;
 
     litehtml::pixel_t pt_to_px(float pt) const override;
@@ -58,6 +58,7 @@ public:
     litehtml::string resolve_color(const litehtml::string& color) const override { return ""; }
     void on_mouse_event(const litehtml::element::ptr& el, litehtml::mouse_event event) override {}
     void get_viewport(litehtml::position& pos) const override;
+    void update_size(int width, int height) { m_width = width; m_height = height; }
 
 private:
     void set_font_instance(font_item* font);

@@ -49,20 +49,36 @@ std::string satori(const std::string& html, const satori_options& options) {
         }
     }
 
-    // Use px as units. Cairo SVG surface units are pt (1/72 inch). 
+    // Use px as units. Cairo SVG surface units are pt (1/72 inch).
     // Browsers use 96 DPI for px. So 1px = 0.75pt.
     double scale = 0.75;
-    cairo_surface_t* surface = cairo_svg_surface_create_for_stream(write_to_string, &svg_output, (double)width * scale, (double)initial_height * scale);
+    
+    // We create a temporary surface to measure the document height first
+    cairo_surface_t* temp_surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 1, 1);
+    cairo_t* temp_cr = cairo_create(temp_surface);
+    
+    int final_height = initial_height;
+    {
+        svg_container container(temp_cr, width, initial_height, "sans-serif", custom_fonts);
+        litehtml::document::ptr doc = litehtml::document::createFromString(html.c_str(), &container, litehtml::master_css);
+        if (doc) {
+            doc->render((litehtml::pixel_t)width);
+            final_height = options.height > 0 ? options.height : (int)doc->height();
+        }
+    }
+    cairo_destroy(temp_cr);
+    cairo_surface_destroy(temp_surface);
+
+    // Now create the actual SVG surface with the correct height
+    cairo_surface_t* surface = cairo_svg_surface_create_for_stream(write_to_string, &svg_output, (double)width * scale, (double)final_height * scale);
     cairo_t* cr = cairo_create(surface);
     cairo_scale(cr, scale, scale);
 
     {
-        svg_container container(cr, width, initial_height, "sans-serif", custom_fonts);
+        svg_container container(cr, width, final_height, "sans-serif", custom_fonts);
         litehtml::document::ptr doc = litehtml::document::createFromString(html.c_str(), &container, litehtml::master_css);
         if (doc) {
             doc->render((litehtml::pixel_t)width);
-            int content_height = (int)doc->height();
-            int final_height = options.height > 0 ? options.height : content_height;
 
             // Draw white background
             cairo_set_source_rgb(cr, 1, 1, 1);
