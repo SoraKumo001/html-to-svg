@@ -59,8 +59,7 @@ public:
         if (!m_font_dir.empty() && m_font_dir.back() != bs) m_font_dir += bs;
 
         HKEY hKey;
-        std::wstring keyPath = L"SOFTWARE"; keyPath += bs; keyPath += L"Microsoft"; keyPath += bs;
-        keyPath += L"Windows NT"; keyPath += bs; keyPath += L"CurrentVersion"; keyPath += bs; keyPath += L"Fonts";
+        std::wstring keyPath = L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Fonts";
         if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, keyPath.c_str(), 0, KEY_READ, &hKey) != ERROR_SUCCESS) return;
 
         wchar_t vName[512], vData[1024];
@@ -70,30 +69,52 @@ public:
             vNameSize = 512; vDataSize = 1024 * sizeof(wchar_t);
             if (RegEnumValueW(hKey, i, vName, &vNameSize, NULL, &type, (LPBYTE)vData, &vDataSize) != ERROR_SUCCESS) break;
 
-            std::wstring full_name = to_lower(vName);
+            std::wstring full_reg_name = to_lower(vName);
             std::wstring file_path = vData;
             if (file_path.find(L":") == std::wstring::npos) file_path = m_font_dir + file_path;
 
             CachedFont font;
             font.path = file_path;
-            font.has_bold = (full_name.find(L"bold") != std::wstring::npos);
-            font.has_italic = (full_name.find(L"italic") != std::wstring::npos || full_name.find(L"oblique") != std::wstring::npos);
-            
-            std::wstring family = full_name;
-            size_t paren = family.find(L'(');
-            if (paren != std::wstring::npos) family = family.substr(0, paren);
-            
-            auto clean_family = [](std::wstring f) {
-                const wchar_t* styles[] = { L" bold", L" italic", L" regular", L" light", L" medium", L" black" };
-                for (auto s : styles) {
-                    size_t pos = f.find(s);
-                    if (pos != std::wstring::npos) f = f.substr(0, pos);
-                }
-                while(!f.empty() && f.back() == L' ') f.pop_back();
-                return f;
-            };
+            font.has_bold = (full_reg_name.find(L"bold") != std::wstring::npos);
+            font.has_italic = (full_reg_name.find(L"italic") != std::wstring::npos || full_reg_name.find(L"oblique") != std::wstring::npos);
 
-            m_families[clean_family(family)].push_back(font);
+            // Split by '&' for combined entries (e.g. "MS Gothic & MS PGothic")
+            std::vector<std::wstring> names;
+            size_t start = 0, end;
+            while ((end = full_reg_name.find(L" & ", start)) != std::wstring::npos) {
+                names.push_back(full_reg_name.substr(start, end - start));
+                start = end + 3;
+            }
+            names.push_back(full_reg_name.substr(start));
+
+            for (auto& name : names) {
+                std::wstring family = name;
+                size_t paren = family.find(L'(');
+                if (paren != std::wstring::npos) family = family.substr(0, paren);
+
+                auto clean_family = [](std::wstring f) {
+                    const wchar_t* styles[] = { L" bold", L" italic", L" regular", L" light", L" medium", L" black", L" semibold", L" thin", L" extra light" };
+                    bool changed = true;
+                    while (changed) {
+                        changed = false;
+                        for (auto s : styles) {
+                            size_t pos = f.find(s);
+                            if (pos != std::wstring::npos) {
+                                f.erase(pos, wcslen(s));
+                                changed = true;
+                            }
+                        }
+                    }
+                    while(!f.empty() && (f.back() == L' ' || f.back() == L'\t')) f.pop_back();
+                    while(!f.empty() && (f.front() == L' ' || f.front() == L'\t')) f.erase(0, 1);
+                    return f;
+                };
+
+                std::wstring clean = clean_family(family);
+                if (!clean.empty()) {
+                    m_families[clean].push_back(font);
+                }
+            }
         }
 
         RegCloseKey(hKey);

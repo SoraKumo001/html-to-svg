@@ -86,6 +86,8 @@ litehtml::uint_ptr svg_container::create_font(const litehtml::font_description& 
     fm->descent = (litehtml::pixel_t)fe.descent;
     fm->height = (litehtml::pixel_t)(fe.ascent + fe.descent);
     fm->x_height = (litehtml::pixel_t)fe.max_x_advance;
+    // Set font_size which is used for 'em' calculations in litehtml
+    fm->font_size = (litehtml::pixel_t)font->size;
     cairo_restore(m_cr);
     return (litehtml::uint_ptr)font;
 }
@@ -112,7 +114,7 @@ void svg_container::set_font_instance(font_item* font) {
         cairo_set_font_face(m_cr, best->face);
         set = true;
     }
-    
+
     if (!set) {
         cairo_select_font_face(m_cr, font->family.c_str(),
             font->style == litehtml::font_style_italic ? CAIRO_FONT_SLANT_ITALIC : CAIRO_FONT_SLANT_NORMAL,
@@ -124,7 +126,7 @@ void svg_container::set_font_instance(font_item* font) {
     if (font->style == litehtml::font_style_italic && (!best || !best->italic)) {
         cairo_matrix_t shear;
         cairo_matrix_init_identity(&shear);
-        shear.xy = -0.212; 
+        shear.xy = -0.212;
         cairo_matrix_multiply(&font_matrix, &font_matrix, &shear);
     }
     cairo_set_font_matrix(m_cr, &font_matrix);
@@ -179,7 +181,7 @@ bool svg_container::get_glyph(font_item* font, uint32_t unicode, cairo_glyph_t* 
         glyph->x = 0; glyph->y = 0;
         return true;
     }
-    
+
     cairo_select_font_face(m_cr, font->family.c_str(),
         font->style == litehtml::font_style_italic ? CAIRO_FONT_SLANT_ITALIC : CAIRO_FONT_SLANT_NORMAL,
         font->weight > 400 ? CAIRO_FONT_WEIGHT_BOLD : CAIRO_FONT_WEIGHT_NORMAL);
@@ -197,7 +199,7 @@ bool svg_container::get_glyph(font_item* font, uint32_t unicode, cairo_glyph_t* 
     return false;
 }
 
-void svg_container::draw_text(litehtml::uint_ptr hdc, const char* text, litehtml::uint_ptr hFont, litehtml::web_color color, const litehtml::position& pos) {    
+void svg_container::draw_text(litehtml::uint_ptr hdc, const char* text, litehtml::uint_ptr hFont, litehtml::web_color color, const litehtml::position& pos) {
     if (!hFont) return;
     font_item* font = (font_item*)hFont;
     cairo_save(m_cr);
@@ -205,7 +207,7 @@ void svg_container::draw_text(litehtml::uint_ptr hdc, const char* text, litehtml
     cairo_font_extents_t fe;
     set_font_instance(font);
     cairo_font_extents(m_cr, &fe);
-    
+
     const font_instance* best = get_best_instance(font);
     bool need_embolden = (font->weight > 500 && (!best || best->weight <= 500));
 
@@ -217,7 +219,7 @@ void svg_container::draw_text(litehtml::uint_ptr hdc, const char* text, litehtml
         cairo_glyph_t glyph;
         if (get_glyph(font, unicode, &glyph)) {
             glyph.x = cur_x; glyph.y = cur_y;
-            
+
             if (need_embolden && best) {
                 cairo_save(m_cr);
                 cairo_glyph_path(m_cr, &glyph, 1);
@@ -247,16 +249,19 @@ void svg_container::draw_text(litehtml::uint_ptr hdc, const char* text, litehtml
     }
 
     if (font->decoration & litehtml::text_decoration_line_underline) {
+        std::cout << "DEBUG: draw_text underline" << std::endl;
         cairo_move_to(m_cr, pos.x, cur_y + line_thickness * 1.5);
         cairo_line_to(m_cr, cur_x, cur_y + line_thickness * 1.5);
         cairo_stroke(m_cr);
     }
     if (font->decoration & litehtml::text_decoration_line_overline) {
+        std::cout << "DEBUG: draw_text overline" << std::endl;
         cairo_move_to(m_cr, pos.x, (double)pos.y);
         cairo_line_to(m_cr, cur_x, (double)pos.y);
         cairo_stroke(m_cr);
     }
     if (font->decoration & litehtml::text_decoration_line_line_through) {
+        std::cout << "DEBUG: draw_text line_through" << std::endl;
         double strike_y = cur_y - fe.ascent * 0.3;
         cairo_move_to(m_cr, pos.x, strike_y);
         cairo_line_to(m_cr, cur_x, strike_y);
@@ -310,7 +315,7 @@ void svg_container::draw_solid_fill(litehtml::uint_ptr hdc, const litehtml::back
 
 void svg_container::draw_borders(litehtml::uint_ptr hdc, const litehtml::borders& borders, const litehtml::position& draw_pos, bool root) {
     if (borders.top.width <= 0 && borders.bottom.width <= 0 && borders.left.width <= 0 && borders.right.width <= 0) return;
-    std::cout << "DEBUG: draw_borders pos=" << draw_pos.x << "," << draw_pos.y << std::endl;
+    std::cout << "DEBUG: draw_borders pos=" << draw_pos.x << "," << draw_pos.y << " size=" << draw_pos.width << "x" << draw_pos.height << std::endl;
 
     cairo_save(m_cr);
     
@@ -322,41 +327,55 @@ void svg_container::draw_borders(litehtml::uint_ptr hdc, const litehtml::borders
         }
     }
 
-    rounded_rectangle(m_cr, draw_pos.x, draw_pos.y, draw_pos.width, draw_pos.height, active_radius);
+    double clip_exp = 5.0; 
+    rounded_rectangle(m_cr, (double)draw_pos.x - clip_exp, (double)draw_pos.y - clip_exp, (double)draw_pos.width + clip_exp * 2.0, (double)draw_pos.height + clip_exp * 2.0, active_radius);
     cairo_clip(m_cr);
 
-    auto draw_side = [&](const litehtml::border& side, double x1, double y1, double x2, double y2) {
-        if (side.width <= 0 || side.style != litehtml::border_style_solid) return;
+    auto draw_side = [&](const char* side_name, const litehtml::border& side, double x1, double y1, double x2, double y2) {
+        if (side.width <= 0 || (side.style != litehtml::border_style_solid && 
+                               side.style != litehtml::border_style_dotted && 
+                               side.style != litehtml::border_style_dashed)) return; 
+        
+        std::cout << "DEBUG:   side=" << side_name << " style=" << side.style << " width=" << side.width << " col=" << (int)side.color.red << "," << (int)side.color.green << "," << (int)side.color.blue << std::endl;
+        
         cairo_save(m_cr);
         cairo_set_source_rgba(m_cr, side.color.red / 255.0, side.color.green / 255.0, side.color.blue / 255.0, side.color.alpha / 255.0);
         cairo_set_line_width(m_cr, side.width);
+        
+        if (side.style == litehtml::border_style_dotted) {
+            double dashes[] = {side.width, side.width * 2.0};
+            cairo_set_dash(m_cr, dashes, 2, 0);
+            cairo_set_line_cap(m_cr, CAIRO_LINE_CAP_ROUND);
+        } else if (side.style == litehtml::border_style_dashed) {
+            double dashes[] = {side.width * 4.0, side.width * 2.0};
+            cairo_set_dash(m_cr, dashes, 2, 0);
+        }
+
         cairo_move_to(m_cr, x1, y1); cairo_line_to(m_cr, x2, y2);
         cairo_stroke(m_cr);
         cairo_restore(m_cr);
     };
 
-    draw_side(borders.top, draw_pos.x, draw_pos.y + borders.top.width/2.0, draw_pos.right(), draw_pos.y + borders.top.width/2.0);
-    draw_side(borders.bottom, draw_pos.x, draw_pos.bottom() - borders.bottom.width/2.0, draw_pos.right(), draw_pos.bottom() - borders.bottom.width/2.0);
-    draw_side(borders.left, draw_pos.x + borders.left.width/2.0, draw_pos.y, draw_pos.x + borders.left.width/2.0, draw_pos.bottom());
-    draw_side(borders.right, draw_pos.right() - borders.right.width/2.0, draw_pos.y, draw_pos.right() - borders.right.width/2.0, draw_pos.bottom());
+    double offset = 0.1;
+    draw_side("top", borders.top, draw_pos.x, draw_pos.y + borders.top.width/2.0 + offset, draw_pos.right(), draw_pos.y + borders.top.width/2.0 + offset);
+    draw_side("bottom", borders.bottom, draw_pos.x, draw_pos.bottom() - borders.bottom.width/2.0 - offset, draw_pos.right(), draw_pos.bottom() - borders.bottom.width/2.0 - offset);
+    draw_side("left", borders.left, draw_pos.x + borders.left.width/2.0 + offset, draw_pos.y, draw_pos.x + borders.left.width/2.0 + offset, draw_pos.bottom());
+    draw_side("right", borders.right, draw_pos.right() - borders.right.width/2.0 - offset, draw_pos.y, draw_pos.right() - borders.right.width/2.0 - offset, draw_pos.bottom());
 
     cairo_restore(m_cr);
 }
 
 void svg_container::set_clip(const litehtml::position& pos, const litehtml::border_radiuses& bdr_radius) {
-    std::cout << "DEBUG: set_clip pos=" << pos.x << "," << pos.y << std::endl;
+    std::cout << "DEBUG: set_clip pos=" << pos.x << "," << pos.y << " size=" << pos.width << "x" << pos.height << std::endl;
     cairo_save(m_cr);
     m_clip_stack.push_back({pos, bdr_radius});
     
     if (pos.x == 0 && pos.y == 0 && pos.width >= m_width && pos.height >= m_height) return;
     
-    double exp = 50.0;
+    double exp = 0.5; 
     litehtml::border_radiuses expanded_radius = bdr_radius;
-    expanded_radius.top_left_x += (litehtml::pixel_t)exp; expanded_radius.top_left_y += (litehtml::pixel_t)exp;
-    expanded_radius.top_right_x += (litehtml::pixel_t)exp; expanded_radius.top_right_y += (litehtml::pixel_t)exp;
-    expanded_radius.bottom_left_x += (litehtml::pixel_t)exp; expanded_radius.bottom_left_y += (litehtml::pixel_t)exp;
-    expanded_radius.bottom_right_x += (litehtml::pixel_t)exp; expanded_radius.bottom_right_y += (litehtml::pixel_t)exp;
 
+    cairo_new_path(m_cr);
     rounded_rectangle(m_cr, (double)pos.x - exp, (double)pos.y - exp, (double)pos.width + exp * 2.0, (double)pos.height + exp * 2.0, expanded_radius);
     cairo_clip(m_cr);
 }
@@ -377,6 +396,7 @@ static void add_gradient_stops(cairo_pattern_t* pat, const litehtml::background_
 }
 
 void svg_container::draw_linear_gradient(litehtml::uint_ptr hdc, const litehtml::background_layer& layer, const litehtml::background_layer::linear_gradient& gradient) {
+    std::cout << "DEBUG: draw_linear_gradient pos=" << layer.border_box.x << "," << layer.border_box.y << std::endl;
     cairo_save(m_cr);
     litehtml::position pos = layer.border_box;
     cairo_pattern_t* pat = cairo_pattern_create_linear((double)pos.x + gradient.start.x, (double)pos.y + gradient.start.y, (double)pos.x + gradient.end.x, (double)pos.y + gradient.end.y);
@@ -390,6 +410,7 @@ void svg_container::draw_linear_gradient(litehtml::uint_ptr hdc, const litehtml:
 }
 
 void svg_container::draw_radial_gradient(litehtml::uint_ptr hdc, const litehtml::background_layer& layer, const litehtml::background_layer::radial_gradient& gradient) {
+    std::cout << "DEBUG: draw_radial_gradient pos=" << layer.border_box.x << "," << layer.border_box.y << std::endl;
     cairo_save(m_cr);
     litehtml::position pos = layer.border_box;
     double cx = (double)pos.x + gradient.position.x, cy = (double)pos.y + gradient.position.y;
@@ -415,6 +436,7 @@ void svg_container::draw_conic_gradient(litehtml::uint_ptr hdc, const litehtml::
 
 void svg_container::draw_box_shadow(litehtml::uint_ptr hdc, const litehtml::shadow_vector& shadows, const litehtml::position& pos, const litehtml::border_radiuses& radius, bool inset_pass) {
     if (shadows.empty()) return;
+    std::cout << "DEBUG: draw_box_shadow pos=" << pos.x << "," << pos.y << " count=" << shadows.size() << std::endl;
     for (const auto& shadow : shadows) {
         if (shadow.inset != inset_pass) continue;
         double blur = (double) shadow.blur.val(), spread = (double) shadow.spread.val(), off_x = (double) shadow.x.val(), off_y = (double) shadow.y.val();       
@@ -460,7 +482,7 @@ void svg_container::draw_box_shadow(litehtml::uint_ptr hdc, const litehtml::shad
         } else {
             int steps = (int)std::clamp(blur * 2.0, 10.0, 60.0);
             for (int i = 0; i < steps; ++i) {
-                double ratio = (double)i / (double)(steps - 1), x_val = (ratio * 2.0 - 1.0) * 1.5, weight = std::exp(-x_val * x_val);
+                double ratio = (double)i / (double)(steps - 1), x_val = (ratio * 2.0 - 1.0) * 1.5, weight = std::exp(-x_val * x_val); 
                 double alpha = a_orig * weight * (3.0 / steps); if (alpha > a_orig) alpha = a_orig;
                 double total_ext = spread + (ratio * 2.0 - 1.0) * blur;
                 

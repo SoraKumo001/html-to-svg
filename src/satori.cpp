@@ -18,6 +18,19 @@ static cairo_status_t write_to_string(void* closure, const unsigned char* data, 
     return CAIRO_STATUS_SUCCESS;
 }
 
+// Increased line-height and robust margins to ensure spacing around paragraphs
+const char* satori_master_css = R"##(
+html { display: block; }
+body { display: block; margin: 8px; line-height: 1.6; }
+p { display: block; margin-top: 1.2em !important; margin-bottom: 1.2em !important; }
+h1 { display: block; font-size: 2em; margin-top: 0.67em; margin-bottom: 0.67em; font-weight: bold; }
+h2 { display: block; font-size: 1.5em; margin-top: 0.83em; margin-bottom: 0.83em; font-weight: bold; }
+h3 { display: block; font-size: 1.17em; margin-top: 1em; margin-bottom: 1em; font-weight: bold; }
+div { display: block; }
+b, strong { font-weight: bold; }
+i, em { font-style: italic; }
+)##";
+
 } // namespace satori_html
 
 std::string satori(const std::string& html, const satori_html::satori_options& options) {
@@ -33,11 +46,11 @@ std::string satori(const std::string& html, const satori_html::satori_options& o
     double scale = 0.75;
     cairo_surface_t* temp_surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 1, 1);
     cairo_t* temp_cr = cairo_create(temp_surface);
-    
+
     int final_height = initial_height;
     {
         svg_container container(temp_cr, initial_width, initial_height, "sans-serif", options.font_loader, ft_lib);
-        litehtml::document::ptr doc = litehtml::document::createFromString(html.c_str(), &container, litehtml::master_css);
+        litehtml::document::ptr doc = litehtml::document::createFromString(html.c_str(), &container, satori_master_css);
         if (doc) {
             doc->render((litehtml::pixel_t)initial_width);
             final_height = options.height > 0 ? options.height : (int)doc->height();
@@ -52,7 +65,7 @@ std::string satori(const std::string& html, const satori_html::satori_options& o
 
     {
         svg_container container(cr, initial_width, final_height, "sans-serif", options.font_loader, ft_lib);
-        litehtml::document::ptr doc = litehtml::document::createFromString(html.c_str(), &container, litehtml::master_css);
+        litehtml::document::ptr doc = litehtml::document::createFromString(html.c_str(), &container, satori_master_css);
         if (doc) {
             doc->render((litehtml::pixel_t)initial_width);
             cairo_set_source_rgb(cr, 1, 1, 1);
