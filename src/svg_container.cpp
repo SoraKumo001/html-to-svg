@@ -62,11 +62,10 @@ void svg_container::set_font_instance(font_item* font) {
         }
     }
     if (!set) {
-        // Use Meiryo as fallback for Japanese characters on Windows
         cairo_select_font_face(m_cr, font->family.c_str(),
             font->style == litehtml::font_style_italic ? CAIRO_FONT_SLANT_ITALIC : CAIRO_FONT_SLANT_NORMAL,
             font->weight > 400 ? CAIRO_FONT_WEIGHT_BOLD : CAIRO_FONT_WEIGHT_NORMAL);
-        
+
         if (cairo_status(m_cr) != CAIRO_STATUS_SUCCESS) {
              cairo_select_font_face(m_cr, "Meiryo",
                 font->style == litehtml::font_style_italic ? CAIRO_FONT_SLANT_ITALIC : CAIRO_FONT_SLANT_NORMAL,
@@ -141,17 +140,8 @@ bool svg_container::get_glyph(font_item* font, uint32_t unicode, cairo_glyph_t* 
             glyph->x = 0; glyph->y = 0;
             return true;
         }
-        for (const auto& inst : *font->instances) {
-            if (FT_Get_Char_Index(inst.ft_face, unicode) != 0) {
-                cairo_set_font_face(m_cr, inst.face);
-                glyph->index = FT_Get_Char_Index(inst.ft_face, unicode);
-                glyph->x = 0; glyph->y = 0;
-                return true;
-            }
-        }
     }
-    
-    // Fallback selection for system fonts
+
     cairo_select_font_face(m_cr, font->family.c_str(),
         font->style == litehtml::font_style_italic ? CAIRO_FONT_SLANT_ITALIC : CAIRO_FONT_SLANT_NORMAL,
         font->weight > 400 ? CAIRO_FONT_WEIGHT_BOLD : CAIRO_FONT_WEIGHT_NORMAL);
@@ -204,7 +194,7 @@ void svg_container::draw_text(litehtml::uint_ptr hdc, const char* text, litehtml
         }
     }
 
-    // Draw decorations
+    // Decorations
     if (font->decoration & litehtml::text_decoration_line_underline) {
         double thickness = std::max(1.0, (double)font->size / 15.0);
         cairo_set_line_width(m_cr, thickness);
@@ -231,9 +221,8 @@ void svg_container::draw_text(litehtml::uint_ptr hdc, const char* text, litehtml
     cairo_restore(m_cr);
 }
 
-litehtml::pixel_t svg_container::pt_to_px(float pt) const { 
-    // Standard conversion: 1pt = 1.333px (96/72)
-    return (litehtml::pixel_t)(pt * 1.33333333f); 
+litehtml::pixel_t svg_container::pt_to_px(float pt) const {
+    return (litehtml::pixel_t)(pt * 1.33333333f);
 }
 
 litehtml::pixel_t svg_container::get_default_font_size() const { return 16; }
@@ -255,7 +244,6 @@ void svg_container::add_rounded_path(cairo_t* cr, double x, double y, double w, 
         cairo_arc(cr, x + w - radius.bottom_right_x, y + h - radius.bottom_right_y, (double)radius.bottom_right_x, 0, M_PI / 2);
         cairo_arc(cr, x + radius.bottom_left_x, y + h - radius.bottom_left_y, (double)radius.bottom_left_x, M_PI / 2, M_PI);
     } else {
-        // Counter-clockwise
         cairo_arc_negative(cr, x + radius.top_left_x, y + radius.top_left_y, (double)radius.top_left_x, 3 * M_PI / 2, M_PI);
         cairo_arc_negative(cr, x + radius.bottom_left_x, y + h - radius.bottom_left_y, (double)radius.bottom_left_x, M_PI, M_PI / 2);
         cairo_arc_negative(cr, x + w - radius.bottom_right_x, y + h - radius.bottom_right_y, (double)radius.bottom_right_x, M_PI / 2, 0);
@@ -273,11 +261,11 @@ void svg_container::draw_solid_fill(litehtml::uint_ptr hdc, const litehtml::back
     cairo_restore(m_cr);
 }
 
-void svg_container::draw_borders(litehtml::uint_ptr hdc, const litehtml::borders& borders, const litehtml::position& draw_pos, bool root) {       
+void svg_container::draw_borders(litehtml::uint_ptr hdc, const litehtml::borders& borders, const litehtml::position& draw_pos, bool root) {
     auto border_eq = [](const litehtml::border& b1, const litehtml::border& b2) {
         return b1.width == b2.width && b1.style == b2.style && b1.color == b2.color;
     };
-    if (borders.top.width > 0 && border_eq(borders.top, borders.bottom) && border_eq(borders.top, borders.left) && border_eq(borders.top, borders.right)) {
+    if (borders.top.width > 0 && border_eq(borders.top, borders.bottom) && border_eq(borders.top, borders.left) && border_eq(borders.top, borders.right)) {      
         if (borders.top.style == litehtml::border_style_solid) {
             cairo_save(m_cr);
             cairo_set_source_rgba(m_cr, borders.top.color.red / 255.0, borders.top.color.green / 255.0, borders.top.color.blue / 255.0, borders.top.color.alpha / 255.0);
@@ -317,19 +305,21 @@ void svg_container::draw_box_shadow(litehtml::uint_ptr hdc, const litehtml::shad
         double r = shadow.color.red / 255.0;
         double g = shadow.color.green / 255.0;
         double b_color = shadow.color.blue / 255.0;
-        double a = shadow.color.alpha / 255.0;
+        double a_orig = shadow.color.alpha / 255.0;
 
-        if (a <= 0) continue;
+        if (a_orig <= 0) continue;
+
+        cairo_save(m_cr);
+        if (shadow.inset) {
+            rounded_rectangle(m_cr, (double)pos.x, (double)pos.y, (double)pos.width, (double)pos.height, radius);
+            cairo_clip(m_cr);
+        }
 
         if (blur < 0.1) {
+            cairo_set_source_rgba(m_cr, r, g, b_color, a_orig);
             if (shadow.inset) {
-                cairo_save(m_cr);
-                rounded_rectangle(m_cr, (double)pos.x, (double)pos.y, (double)pos.width, (double)pos.height, radius);
-                cairo_clip(m_cr);
-                cairo_set_source_rgba(m_cr, r, g, b_color, a);
                 cairo_set_fill_rule(m_cr, CAIRO_FILL_RULE_WINDING);
-                cairo_new_path(m_cr);
-                cairo_rectangle(m_cr, (double)pos.x - 5000.0, (double)pos.y - 5000.0, (double)pos.width + 10000.0, (double)pos.height + 10000.0); 
+                cairo_rectangle(m_cr, (double)pos.x - 500.0, (double)pos.y - 500.0, (double)pos.width + 1000.0, (double)pos.height + 1000.0);
                 double h_x = (double)pos.x + off_x + spread;
                 double h_y = (double)pos.y + off_y + spread;
                 double h_w = (double)pos.width - spread * 2.0;
@@ -342,9 +332,7 @@ void svg_container::draw_box_shadow(litehtml::uint_ptr hdc, const litehtml::shad
                 sr.bottom_right_x = adj(radius.bottom_right_x); sr.bottom_right_y = adj(radius.bottom_right_y);
                 if (h_w > 0 && h_h > 0) add_rounded_path(m_cr, h_x, h_y, h_w, h_h, sr, false);
                 cairo_fill(m_cr);
-                cairo_restore(m_cr);
             } else {
-                cairo_save(m_cr);
                 double x = (double)pos.x + off_x - spread;
                 double y = (double)pos.y + off_y - spread;
                 double w = (double)pos.width + spread * 2.0;
@@ -355,68 +343,59 @@ void svg_container::draw_box_shadow(litehtml::uint_ptr hdc, const litehtml::shad
                 sr.top_right_x = adj_ext(radius.top_right_x); sr.top_right_y = adj_ext(radius.top_right_y);
                 sr.bottom_left_x = adj_ext(radius.bottom_left_x); sr.bottom_left_y = adj_ext(radius.bottom_left_y);
                 sr.bottom_right_x = adj_ext(radius.bottom_right_x); sr.bottom_right_y = adj_ext(radius.bottom_right_y);
-                cairo_set_source_rgba(m_cr, r, g, b_color, a);
-                cairo_new_path(m_cr);
                 add_rounded_path(m_cr, x, y, w, h, sr, true);
                 cairo_fill(m_cr);
-                cairo_restore(m_cr);
             }
-            continue;
-        }
-
-        int steps = 80;
-        double layer_alpha = (a * 4.0) / (double)steps;
-        if (layer_alpha > 0.2) layer_alpha = 0.2;
-
-        if (shadow.inset) {
-            cairo_save(m_cr);
-            rounded_rectangle(m_cr, (double)pos.x, (double)pos.y, (double)pos.width, (double)pos.height, radius);
-            cairo_clip(m_cr);
-            for (int i = 0; i < steps; ++i) {
-                double ratio = (double)i / (double)(steps - 1);
-                double b_ext = (ratio * 2.0 - 1.0) * blur; 
-                double total_spread = spread + b_ext;
-                litehtml::border_radiuses sr = radius;
-                auto adj = [&](litehtml::pixel_t rv) { return (litehtml::pixel_t)std::max(0.0, (double)rv - total_spread); };
-                sr.top_left_x = adj(radius.top_left_x); sr.top_left_y = adj(radius.top_left_y);
-                sr.top_right_x = adj(radius.top_right_x); sr.top_right_y = adj(radius.top_right_y);
-                sr.bottom_left_x = adj(radius.bottom_left_x); sr.bottom_left_y = adj(radius.bottom_left_y);
-                sr.bottom_right_x = adj(radius.bottom_right_x); sr.bottom_right_y = adj(radius.bottom_right_y);
-                cairo_set_source_rgba(m_cr, r, g, b_color, layer_alpha);
-                cairo_set_fill_rule(m_cr, CAIRO_FILL_RULE_WINDING);
-                cairo_new_path(m_cr);
-                cairo_rectangle(m_cr, (double)pos.x - 5000.0, (double)pos.y - 5000.0, (double)pos.width + 10000.0, (double)pos.height + 10000.0); 
-                double h_x = (double)pos.x + off_x + total_spread;
-                double h_y = (double)pos.y + off_y + total_spread;
-                double h_w = (double)pos.width - total_spread * 2.0;
-                double h_h = (double)pos.height - total_spread * 2.0;
-                if (h_w > 0 && h_h > 0) add_rounded_path(m_cr, h_x, h_y, h_w, h_h, sr, false);
-                cairo_fill(m_cr);
-            }
-            cairo_restore(m_cr);
         } else {
+            int steps = (int)std::clamp(blur * 2.0, 10.0, 60.0);
             for (int i = 0; i < steps; ++i) {
-                cairo_save(m_cr);
                 double ratio = (double)i / (double)(steps - 1);
-                double b_ext = (ratio * 2.0 - 1.0) * blur;
-                double total_ext = spread + b_ext; 
-                double x = (double)pos.x + off_x - total_ext;
-                double y = (double)pos.y + off_y - total_ext;
-                double w = (double)pos.width + total_ext * 2.0;
-                double h = (double)pos.height + total_ext * 2.0;
-                litehtml::border_radiuses sr = radius;
-                auto adj_ext = [&](litehtml::pixel_t rv) { return (litehtml::pixel_t)std::max(0.0, (double)rv + total_ext); };
-                sr.top_left_x = adj_ext(radius.top_left_x); sr.top_left_y = adj_ext(radius.top_left_y);
-                sr.top_right_x = adj_ext(radius.top_right_x); sr.top_right_y = adj_ext(radius.top_right_y);
-                sr.bottom_left_x = adj_ext(radius.bottom_left_x); sr.bottom_left_y = adj_ext(radius.bottom_left_y);
-                sr.bottom_right_x = adj_ext(radius.bottom_right_x); sr.bottom_right_y = adj_ext(radius.bottom_right_y);
-                cairo_set_source_rgba(m_cr, r, g, b_color, layer_alpha);
-                cairo_new_path(m_cr);
-                add_rounded_path(m_cr, x, y, w, h, sr, true);
-                cairo_fill(m_cr);
-                cairo_restore(m_cr);
+                double x_val = (ratio * 2.0 - 1.0) * 1.5; 
+                double weight = std::exp(-x_val * x_val);
+                double alpha = a_orig * weight * (3.0 / steps);
+                if (alpha > a_orig) alpha = a_orig;
+
+                double current_blur_ext = (ratio * 2.0 - 1.0) * blur;
+                double total_ext = spread + current_blur_ext;
+
+                if (shadow.inset) {
+                    cairo_set_source_rgba(m_cr, r, g, b_color, alpha);
+                    cairo_set_fill_rule(m_cr, CAIRO_FILL_RULE_WINDING);
+                    cairo_new_path(m_cr);
+                    cairo_rectangle(m_cr, (double)pos.x - 500.0, (double)pos.y - 500.0, (double)pos.width + 1000.0, (double)pos.height + 1000.0);
+                    double h_x = (double)pos.x + off_x + total_ext;
+                    double h_y = (double)pos.y + off_y + total_ext;
+                    double h_w = (double)pos.width - total_ext * 2.0;
+                    double h_h = (double)pos.height - total_ext * 2.0;
+                    if (h_w > 0 && h_h > 0) {
+                         litehtml::border_radiuses sr = radius;
+                         auto adj = [&](litehtml::pixel_t rv) { return (litehtml::pixel_t)std::max(0.0, (double)rv - total_ext); };
+                         sr.top_left_x = adj(radius.top_left_x); sr.top_left_y = adj(radius.top_left_y);
+                         sr.top_right_x = adj(radius.top_right_x); sr.top_right_y = adj(radius.top_right_y);
+                         sr.bottom_left_x = adj(radius.bottom_left_x); sr.bottom_left_y = adj(radius.bottom_left_y);
+                         sr.bottom_right_x = adj(radius.bottom_right_x); sr.bottom_right_y = adj(radius.bottom_right_y);
+                         add_rounded_path(m_cr, h_x, h_y, h_w, h_h, sr, false);
+                    }
+                    cairo_fill(m_cr);
+                } else {
+                    double x = (double)pos.x + off_x - total_ext;
+                    double y = (double)pos.y + off_y - total_ext;
+                    double w = (double)pos.width + total_ext * 2.0;
+                    double h = (double)pos.height + total_ext * 2.0;
+                    litehtml::border_radiuses sr = radius;
+                    auto adj_ext = [&](litehtml::pixel_t rv) { return (litehtml::pixel_t)std::max(0.0, (double)rv + total_ext); };
+                    sr.top_left_x = adj_ext(radius.top_left_x); sr.top_left_y = adj_ext(radius.top_left_y);
+                    sr.top_right_x = adj_ext(radius.top_right_x); sr.top_right_y = adj_ext(radius.top_right_y);
+                    sr.bottom_left_x = adj_ext(radius.bottom_left_x); sr.bottom_left_y = adj_ext(radius.bottom_left_y);
+                    sr.bottom_right_x = adj_ext(radius.bottom_right_x); sr.bottom_right_y = adj_ext(radius.bottom_right_y);
+                    cairo_set_source_rgba(m_cr, r, g, b_color, alpha);
+                    cairo_new_path(m_cr);
+                    add_rounded_path(m_cr, x, y, w, h, sr, true);
+                    cairo_fill(m_cr);
+                }
             }
         }
+        cairo_restore(m_cr);
     }
 }
 
