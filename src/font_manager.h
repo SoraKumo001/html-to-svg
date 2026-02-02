@@ -24,6 +24,7 @@ struct font_item {
     litehtml::font_style style;
     int weight;
     int decoration;
+    litehtml::text_decoration_style decoration_style;
     const std::vector<font_instance>* instances = nullptr;
 };
 
