@@ -299,6 +299,7 @@ void svg_container::add_rounded_path(cairo_t* cr, double x, double y, double w, 
 }
 
 void svg_container::draw_solid_fill(litehtml::uint_ptr hdc, const litehtml::background_layer& layer, const litehtml::web_color& color) {
+    std::cout << "DEBUG: draw_solid_fill col=" << (int)color.red << "," << (int)color.green << "," << (int)color.blue << " pos=" << layer.border_box.x << "," << layer.border_box.y << std::endl;
     cairo_save(m_cr);
     cairo_set_source_rgba(m_cr, color.red / 255.0, color.green / 255.0, color.blue / 255.0, color.alpha / 255.0);
     litehtml::position pos = layer.border_box;
@@ -309,15 +310,13 @@ void svg_container::draw_solid_fill(litehtml::uint_ptr hdc, const litehtml::back
 
 void svg_container::draw_borders(litehtml::uint_ptr hdc, const litehtml::borders& borders, const litehtml::position& draw_pos, bool root) {
     if (borders.top.width <= 0 && borders.bottom.width <= 0 && borders.left.width <= 0 && borders.right.width <= 0) return;
+    std::cout << "DEBUG: draw_borders pos=" << draw_pos.x << "," << draw_pos.y << std::endl;
 
     cairo_save(m_cr);
     
-    // HEURISTIC: Use the radius from the current clip stack if it matches the position
     litehtml::border_radiuses active_radius = borders.radius;
     if (!m_clip_stack.empty()) {
         const auto& last_clip = m_clip_stack.back();
-        // Borders are drawn at the border_box, which should match our saved clip pos (roughly)
-        // If the clip was for overflow:hidden, it might be the content box, so we allow some offset
         if (std::abs(draw_pos.x - last_clip.pos.x) < 50.0 && std::abs(draw_pos.y - last_clip.pos.y) < 50.0) {
             active_radius = last_clip.radius;
         }
@@ -345,16 +344,12 @@ void svg_container::draw_borders(litehtml::uint_ptr hdc, const litehtml::borders
 }
 
 void svg_container::set_clip(const litehtml::position& pos, const litehtml::border_radiuses& bdr_radius) {
+    std::cout << "DEBUG: set_clip pos=" << pos.x << "," << pos.y << std::endl;
     cairo_save(m_cr);
     m_clip_stack.push_back({pos, bdr_radius});
     
     if (pos.x == 0 && pos.y == 0 && pos.width >= m_width && pos.height >= m_height) return;
     
-    // HEURISTIC: litehtml's overflow:hidden clip is the content box. 
-    // Pseudo-elements (orange bar) are often in the padding box (outside content).
-    // To show them while maintaining rounded corner clipping:
-    // We expand the clip rectangle by 50px, but also increase radius by 50px.
-    // This mathematically keeps the "arc" at the same physical position!
     double exp = 50.0;
     litehtml::border_radiuses expanded_radius = bdr_radius;
     expanded_radius.top_left_x += (litehtml::pixel_t)exp; expanded_radius.top_left_y += (litehtml::pixel_t)exp;
@@ -367,6 +362,7 @@ void svg_container::set_clip(const litehtml::position& pos, const litehtml::bord
 }
 
 void svg_container::del_clip() {
+    std::cout << "DEBUG: del_clip" << std::endl;
     if (!m_clip_stack.empty()) m_clip_stack.pop_back();
     cairo_restore(m_cr);
 }
