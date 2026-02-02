@@ -49,8 +49,12 @@ std::string satori(const std::string& html, const satori_options& options) {
         }
     }
 
-    cairo_surface_t* surface = cairo_svg_surface_create_for_stream(write_to_string, &svg_output, (double)width, (double)initial_height);
+    // Use px as units. Cairo SVG surface units are pt (1/72 inch). 
+    // Browsers use 96 DPI for px. So 1px = 0.75pt.
+    double scale = 0.75;
+    cairo_surface_t* surface = cairo_svg_surface_create_for_stream(write_to_string, &svg_output, (double)width * scale, (double)initial_height * scale);
     cairo_t* cr = cairo_create(surface);
+    cairo_scale(cr, scale, scale);
 
     {
         svg_container container(cr, width, initial_height, "sans-serif", custom_fonts);

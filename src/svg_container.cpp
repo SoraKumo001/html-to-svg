@@ -62,9 +62,16 @@ void svg_container::set_font_instance(font_item* font) {
         }
     }
     if (!set) {
-        cairo_select_font_face(m_cr, "Meiryo",
+        // Use Meiryo as fallback for Japanese characters on Windows
+        cairo_select_font_face(m_cr, font->family.c_str(),
             font->style == litehtml::font_style_italic ? CAIRO_FONT_SLANT_ITALIC : CAIRO_FONT_SLANT_NORMAL,
             font->weight > 400 ? CAIRO_FONT_WEIGHT_BOLD : CAIRO_FONT_WEIGHT_NORMAL);
+        
+        if (cairo_status(m_cr) != CAIRO_STATUS_SUCCESS) {
+             cairo_select_font_face(m_cr, "Meiryo",
+                font->style == litehtml::font_style_italic ? CAIRO_FONT_SLANT_ITALIC : CAIRO_FONT_SLANT_NORMAL,
+                font->weight > 400 ? CAIRO_FONT_WEIGHT_BOLD : CAIRO_FONT_WEIGHT_NORMAL);
+        }
     }
     cairo_set_font_size(m_cr, (double)font->size);
 }
@@ -143,7 +150,9 @@ bool svg_container::get_glyph(font_item* font, uint32_t unicode, cairo_glyph_t* 
             }
         }
     }
-    cairo_select_font_face(m_cr, "Meiryo",
+    
+    // Fallback selection for system fonts
+    cairo_select_font_face(m_cr, font->family.c_str(),
         font->style == litehtml::font_style_italic ? CAIRO_FONT_SLANT_ITALIC : CAIRO_FONT_SLANT_NORMAL,
         font->weight > 400 ? CAIRO_FONT_WEIGHT_BOLD : CAIRO_FONT_WEIGHT_NORMAL);
 
@@ -156,7 +165,7 @@ bool svg_container::get_glyph(font_item* font, uint32_t unicode, cairo_glyph_t* 
     else if (unicode < 0x10000) { utf8[0] = 0xE0 | (unicode >> 12); utf8[1] = 0x80 | ((unicode >> 6) & 0x3F); utf8[2] = 0x80 | (unicode & 0x3F); }
     else { utf8[0] = 0xF0 | (unicode >> 18); utf8[1] = 0x80 | ((unicode >> 12) & 0x3F); utf8[2] = 0x80 | ((unicode >> 6) & 0x3F); utf8[3] = 0x80 | (unicode & 0x3F); }
 
-    if (cairo_scaled_font_text_to_glyphs(scaled, 0, 0, utf8, -1, &glyphs, &num_glyphs, NULL, NULL, NULL) == CAIRO_STATUS_SUCCESS) {       
+    if (cairo_scaled_font_text_to_glyphs(scaled, 0, 0, utf8, -1, &glyphs, &num_glyphs, NULL, NULL, NULL) == CAIRO_STATUS_SUCCESS) {
         if (num_glyphs > 0) {
             *glyph = glyphs[0];
             cairo_glyph_free(glyphs);
@@ -222,7 +231,11 @@ void svg_container::draw_text(litehtml::uint_ptr hdc, const char* text, litehtml
     cairo_restore(m_cr);
 }
 
-litehtml::pixel_t svg_container::pt_to_px(float pt) const { return (litehtml::pixel_t)pt; }
+litehtml::pixel_t svg_container::pt_to_px(float pt) const { 
+    // Standard conversion: 1pt = 1.333px (96/72)
+    return (litehtml::pixel_t)(pt * 1.33333333f); 
+}
+
 litehtml::pixel_t svg_container::get_default_font_size() const { return 16; }
 const char* svg_container::get_default_font_name() const { return m_default_font.c_str(); }
 
@@ -232,9 +245,6 @@ void svg_container::rounded_rectangle(cairo_t* cr, double x, double y, double w,
     add_rounded_path(cr, x, y, w, h, radius, true);
     cairo_close_path(cr);
 }
-
-
-
 
 void svg_container::add_rounded_path(cairo_t* cr, double x, double y, double w, double h, const litehtml::border_radiuses& radius, bool clockwise) {
     if (w <= 0 || h <= 0) return;
@@ -254,7 +264,6 @@ void svg_container::add_rounded_path(cairo_t* cr, double x, double y, double w, 
     cairo_close_path(cr);
 }
 
-
 void svg_container::draw_solid_fill(litehtml::uint_ptr hdc, const litehtml::background_layer& layer, const litehtml::web_color& color) {
     cairo_save(m_cr);
     cairo_set_source_rgba(m_cr, color.red / 255.0, color.green / 255.0, color.blue / 255.0, color.alpha / 255.0);
@@ -264,7 +273,7 @@ void svg_container::draw_solid_fill(litehtml::uint_ptr hdc, const litehtml::back
     cairo_restore(m_cr);
 }
 
-void svg_container::draw_borders(litehtml::uint_ptr hdc, const litehtml::borders& borders, const litehtml::position& draw_pos, bool root) {     
+void svg_container::draw_borders(litehtml::uint_ptr hdc, const litehtml::borders& borders, const litehtml::position& draw_pos, bool root) {       
     auto border_eq = [](const litehtml::border& b1, const litehtml::border& b2) {
         return b1.width == b2.width && b1.style == b2.style && b1.color == b2.color;
     };
@@ -283,15 +292,15 @@ void svg_container::draw_borders(litehtml::uint_ptr hdc, const litehtml::borders
     auto draw_side = [&](const litehtml::border& side, double x1, double y1, double x2, double y2) {
         if (side.width <= 0 || side.style != litehtml::border_style_solid) return;
         cairo_save(m_cr);
-        cairo_set_source_rgba(m_cr, side.color.red / 255.0, side.color.green / 255.0, side.color.blue / 255.0, side.color.alpha / 255.0); 
+        cairo_set_source_rgba(m_cr, side.color.red / 255.0, side.color.green / 255.0, side.color.blue / 255.0, side.color.alpha / 255.0);
         cairo_set_line_width(m_cr, side.width);
         cairo_move_to(m_cr, x1, y1); cairo_line_to(m_cr, x2, y2);
         cairo_stroke(m_cr);
         cairo_restore(m_cr);
     };
-    draw_side(borders.top,    draw_pos.x, draw_pos.y + borders.top.width/2.0, draw_pos.right(), draw_pos.y + borders.top.width/2.0);      
+    draw_side(borders.top,    draw_pos.x, draw_pos.y + borders.top.width/2.0, draw_pos.right(), draw_pos.y + borders.top.width/2.0);
     draw_side(borders.bottom, draw_pos.x, draw_pos.bottom() - borders.bottom.width/2.0, draw_pos.right(), draw_pos.bottom() - borders.bottom.width/2.0);
-    draw_side(borders.left,   draw_pos.x + borders.left.width/2.0, draw_pos.y, draw_pos.x + borders.left.width/2.0, draw_pos.bottom());   
+    draw_side(borders.left,   draw_pos.x + borders.left.width/2.0, draw_pos.y, draw_pos.x + borders.left.width/2.0, draw_pos.bottom());
     draw_side(borders.right,  draw_pos.right() - borders.right.width/2.0, draw_pos.y, draw_pos.right() - borders.right.width/2.0, draw_pos.bottom());
 }
 
@@ -320,7 +329,7 @@ void svg_container::draw_box_shadow(litehtml::uint_ptr hdc, const litehtml::shad
                 cairo_set_source_rgba(m_cr, r, g, b_color, a);
                 cairo_set_fill_rule(m_cr, CAIRO_FILL_RULE_WINDING);
                 cairo_new_path(m_cr);
-                cairo_rectangle(m_cr, (double)pos.x - 5000.0, (double)pos.y - 5000.0, (double)pos.width + 10000.0, (double)pos.height + 10000.0);
+                cairo_rectangle(m_cr, (double)pos.x - 5000.0, (double)pos.y - 5000.0, (double)pos.width + 10000.0, (double)pos.height + 10000.0); 
                 double h_x = (double)pos.x + off_x + spread;
                 double h_y = (double)pos.y + off_y + spread;
                 double h_w = (double)pos.width - spread * 2.0;
@@ -355,7 +364,7 @@ void svg_container::draw_box_shadow(litehtml::uint_ptr hdc, const litehtml::shad
             continue;
         }
 
-        int steps = 80; 
+        int steps = 80;
         double layer_alpha = (a * 4.0) / (double)steps;
         if (layer_alpha > 0.2) layer_alpha = 0.2;
 
@@ -376,7 +385,7 @@ void svg_container::draw_box_shadow(litehtml::uint_ptr hdc, const litehtml::shad
                 cairo_set_source_rgba(m_cr, r, g, b_color, layer_alpha);
                 cairo_set_fill_rule(m_cr, CAIRO_FILL_RULE_WINDING);
                 cairo_new_path(m_cr);
-                cairo_rectangle(m_cr, (double)pos.x - 5000.0, (double)pos.y - 5000.0, (double)pos.width + 10000.0, (double)pos.height + 10000.0);
+                cairo_rectangle(m_cr, (double)pos.x - 5000.0, (double)pos.y - 5000.0, (double)pos.width + 10000.0, (double)pos.height + 10000.0); 
                 double h_x = (double)pos.x + off_x + total_spread;
                 double h_y = (double)pos.y + off_y + total_spread;
                 double h_w = (double)pos.width - total_spread * 2.0;
@@ -410,9 +419,6 @@ void svg_container::draw_box_shadow(litehtml::uint_ptr hdc, const litehtml::shad
         }
     }
 }
-
-
-
 
 void svg_container::get_media_features(litehtml::media_features& features) const {
     features.type = litehtml::media_type_screen;
