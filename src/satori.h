@@ -3,20 +3,21 @@
 
 #include <string>
 #include <vector>
+#include <functional>
 
-struct font_options {
-    std::string name;       // Font family name
-    std::vector<unsigned char> data; // Binary font data (TTF/OTF)
-    int weight = 400;
-    bool italic = false;
-};
+namespace satori_html {
+
+// Callback type to get font data for a family/weight
+using font_loader_t = std::function<std::vector<unsigned char>(const std::string& family, int weight, bool italic)>;
 
 struct satori_options {
-    int width = 0;          // 0 means auto-width
-    int height = 0;         // 0 means auto-height
-    std::vector<font_options> fonts;
+    int width = 0;
+    int height = 0;
+    font_loader_t font_loader;
 };
 
-std::string satori(const std::string& html, const satori_options& options);
+} // namespace satori_html
+
+std::string satori(const std::string& html, const satori_html::satori_options& options);
 
 #endif // SATORI_H

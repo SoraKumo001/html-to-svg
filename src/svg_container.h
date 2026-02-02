@@ -6,7 +6,9 @@
 #include <string>
 #include <map>
 #include <vector>
+#include <functional>
 #include "font_manager.h"
+#include "satori.h"
 
 namespace satori_html {
 
@@ -15,11 +17,13 @@ class svg_container : public litehtml::document_container {
     int m_width;
     int m_height;
     std::string m_default_font;
-    const std::map<std::string, std::vector<font_instance>>& m_custom_fonts;
+    font_loader_t m_font_loader;
+    std::map<std::string, std::vector<font_instance>> m_cache;
+    FT_Library m_ft_lib;
 
 public:
-    svg_container(cairo_t* cr, int width, int height, const std::string& default_font, const std::map<std::string, std::vector<font_instance>>& custom_fonts);   
-    virtual ~svg_container() = default;
+    svg_container(cairo_t* cr, int width, int height, const std::string& default_font, font_loader_t loader, FT_Library ft_lib);   
+    virtual ~svg_container();
 
     litehtml::uint_ptr create_font(const litehtml::font_description& desc, const litehtml::document* doc, litehtml::font_metrics* fm) override;
     void delete_font(litehtml::uint_ptr hFont) override;
@@ -39,7 +43,6 @@ public:
     void draw_radial_gradient(litehtml::uint_ptr hdc, const litehtml::background_layer& layer, const litehtml::background_layer::radial_gradient& gradient) override;
     void draw_conic_gradient(litehtml::uint_ptr hdc, const litehtml::background_layer& layer, const litehtml::background_layer::conic_gradient& gradient) override;
 
-    // Remaining stub methods
     void draw_image(litehtml::uint_ptr hdc, const litehtml::background_layer& layer, const std::string& src, const std::string& baseurl) override {}
     void import_css(litehtml::string& text, const litehtml::string& url, litehtml::string& baseurl) override {}
     void draw_list_marker(litehtml::uint_ptr hdc, const litehtml::list_marker& marker) override {}
