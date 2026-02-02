@@ -908,6 +908,11 @@ void litehtml::html_tag::draw_background(uint_ptr hdc, pixel_t x, pixel_t y, con
                                 }
                         }
 
+                                                if(!m_css.get_box_shadow().empty())
+                        {
+                                get_document()->container()->draw_box_shadow(hdc, m_css.get_box_shadow(), border_box, radius, true);
+                        }
+
                         borders bdr = m_css.get_borders();
                         if(bdr.is_visible())
                         {
@@ -984,6 +989,10 @@ void litehtml::html_tag::draw_background(uint_ptr hdc, pixel_t x, pixel_t y, con
 
                                                 bg->draw_layer(hdc, i, layer, get_document()->container());  
                                         }
+                                }
+                                if(!m_css.get_box_shadow().empty())
+                                {
+                                        get_document()->container()->draw_box_shadow(hdc, m_css.get_box_shadow(), *box, bdr.radius.calc_percents(box->width, box->height), true);
                                 }
                                 if(bdr.is_visible())
                                 {
@@ -1613,6 +1622,8 @@ void html_tag::map_to_dimension_property_ignoring_zero(string_id prop_name, stri
 }
 
 } // namespace litehtml
+
+
 
 
 

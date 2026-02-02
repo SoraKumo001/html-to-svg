@@ -63,6 +63,7 @@ private:
     void set_font_instance(font_item* font);
     bool get_glyph(font_item* font, uint32_t unicode, cairo_glyph_t* glyph);
     void rounded_rectangle(cairo_t* cr, double x, double y, double w, double h, const litehtml::border_radiuses& radius);
+    void add_rounded_path(cairo_t* cr, double x, double y, double w, double h, const litehtml::border_radiuses& radius, bool clockwise);
 };
 
 } // namespace satori_html
