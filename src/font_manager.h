@@ -1,4 +1,4 @@
-﻿#ifndef FONT_MANAGER_H
+#ifndef FONT_MANAGER_H
 #define FONT_MANAGER_H
 
 #include <string>
@@ -31,6 +31,13 @@ namespace satori_html
     litehtml::web_color decoration_color;
     litehtml::css_length decoration_thickness;
     litehtml::css_length underline_offset;
+    
+    // Metrics for accurate text decoration
+    double underline_position = 0;
+    double underline_thickness = 0;
+    double strikeout_position = 0;
+    double strikeout_thickness = 0;
+
     const std::vector<font_instance> *instances = nullptr;
   };
 

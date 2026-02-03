@@ -397,6 +397,10 @@ void litehtml::css_properties::compute_font(const html_tag *el, const document::
   {
     m_text_decoration_thickness = el->get_property<css_length>(_text_decoration_thickness_, propagate_decoration, css_length::predef_value(text_decoration_thickness_auto), offset(m_text_decoration_thickness));
     m_text_underline_offset = el->get_property<css_length>(_text_underline_offset_, propagate_decoration, css_length::predef_value(0), offset(m_text_underline_offset));
+    
+    doc->cvt_units(m_text_decoration_thickness, m_font_metrics, font_size);
+    doc->cvt_units(m_text_underline_offset, m_font_metrics, font_size);
+
     m_text_decoration_style = (text_decoration_style)el->get_property<int>(_text_decoration_style_, propagate_decoration, text_decoration_style_solid, offset(m_text_decoration_style));
     m_text_decoration_color = get_color_property(el, _text_decoration_color_, propagate_decoration, web_color::current_color, offset(m_text_decoration_color));
   }
