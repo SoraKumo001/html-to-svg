@@ -394,7 +394,7 @@ void svg_container::draw_linear_gradient(litehtml::uint_ptr hdc, const litehtml:
     std::cout << "DEBUG: draw_linear_gradient pos=" << layer.border_box.x << "," << layer.border_box.y << std::endl;
     cairo_save(m_cr);
     litehtml::position pos = layer.border_box;
-    cairo_pattern_t* pat = cairo_pattern_create_linear((double)pos.x + gradient.start.x, (double)pos.y + gradient.start.y, (double)pos.x + gradient.end.x, (double)pos.y + gradient.end.y);
+    cairo_pattern_t* pat = cairo_pattern_create_linear(gradient.start.x, gradient.start.y, gradient.end.x, gradient.end.y);
     add_gradient_stops(pat, gradient);
     cairo_pattern_set_extend(pat, CAIRO_EXTEND_PAD);
     rounded_rectangle(m_cr, pos.x, pos.y, pos.width, pos.height, layer.border_radius);
@@ -408,7 +408,7 @@ void svg_container::draw_radial_gradient(litehtml::uint_ptr hdc, const litehtml:
     std::cout << "DEBUG: draw_radial_gradient pos=" << layer.border_box.x << "," << layer.border_box.y << std::endl;
     cairo_save(m_cr);
     litehtml::position pos = layer.border_box;
-    double cx = (double)pos.x + gradient.position.x, cy = (double)pos.y + gradient.position.y;
+    double cx = gradient.position.x, cy = gradient.position.y;
     double rx = (double)gradient.radius.x, ry = (double)gradient.radius.y;
     if (rx > 0 && ry > 0) {
         cairo_pattern_t* pat = cairo_pattern_create_radial(0, 0, 0, 0, 0, 1.0);
@@ -522,4 +522,5 @@ void svg_container::get_media_features(litehtml::media_features& features) const
 void svg_container::get_language(litehtml::string& language, litehtml::string& culture) const { language = "ja"; culture = "ja_JP"; }
 
 } // namespace satori_html
+
 
