@@ -517,7 +517,10 @@ namespace satori_html
     cairo_save(m_cr);
     cairo_set_source_rgba(m_cr, color.red / 255.0, color.green / 255.0, color.blue / 255.0, color.alpha / 255.0);
     litehtml::position pos = layer.border_box;
-    rounded_rectangle(m_cr, pos.x, pos.y, pos.width, pos.height, layer.border_radius);
+    // Tiny expansion to avoid anti-aliasing gaps with borders
+    double bleed = 0.2;
+    cairo_new_path(m_cr);
+    rounded_rectangle(m_cr, (double)pos.x - bleed, (double)pos.y - bleed, (double)pos.width + bleed * 2.0, (double)pos.height + bleed * 2.0, layer.border_radius);
     cairo_fill(m_cr);
     cairo_restore(m_cr);
   }
@@ -549,39 +552,43 @@ namespace satori_html
                      (double)draw_pos.width - borders.left.width - borders.right.width,
                      (double)draw_pos.height - borders.top.width - borders.bottom.width,
                      inner_radius, false);
-
+    cairo_close_path(m_cr);
     cairo_clip(m_cr);
 
-    double x = draw_pos.x, y = draw_pos.y, w = draw_pos.width, h = draw_pos.height;
-    double wt = borders.top.width, wr = borders.right.width, wb = borders.bottom.width, wl = borders.left.width;
+    double x = (double)draw_pos.x, y = (double)draw_pos.y, w = (double)draw_pos.width, h = (double)draw_pos.height;
+    double xc = x + w / 2.0, yc = y + h / 2.0;
 
-    auto fill_side = [&](const litehtml::border &side, double x1, double y1, double x2, double y2, double x3, double y3, double x4, double y4)
+    auto fill_side_quadrant = [&](const litehtml::border &side, double x1, double y1, double x2, double y2)
     {
       if (side.width <= 0)
         return;
       cairo_save(m_cr);
-      cairo_set_source_rgba(m_cr, side.color.red / 255.0, side.color.green / 255.0, side.color.blue / 255.0, side.color.alpha / 255.0);
+      // Create a triangular clip for the quadrant (meeting at the center)
+      cairo_new_path(m_cr);
       cairo_move_to(m_cr, x1, y1);
       cairo_line_to(m_cr, x2, y2);
-      cairo_line_to(m_cr, x3, y3);
-      cairo_line_to(m_cr, x4, y4);
+      cairo_line_to(m_cr, xc, yc);
       cairo_close_path(m_cr);
+      cairo_clip(m_cr);
+
+      // Fill the visible part of the ring in this quadrant
+      cairo_set_source_rgba(m_cr, side.color.red / 255.0, side.color.green / 255.0, side.color.blue / 255.0, side.color.alpha / 255.0);
+      cairo_rectangle(m_cr, x, y, w, h);
       cairo_fill(m_cr);
       cairo_restore(m_cr);
     };
 
     // Top
-    fill_side(borders.top, x, y, x + w, y, x + w - wr, y + wt, x + wl, y + wt);
-    // Bottom
-    fill_side(borders.bottom, x, y + h, x + w, y + h, x + w - wr, y + h - wb, x + wl, y + h - wb);
-    // Left
-    fill_side(borders.left, x, y, x + wl, y + wt, x + wl, y + h - wb, x, y + h);
+    fill_side_quadrant(borders.top, x, y, x + w, y);
     // Right
-    fill_side(borders.right, x + w, y, x + w - wr, y + wt, x + w - wr, y + h - wb, x + w, y + h);
+    fill_side_quadrant(borders.right, x + w, y, x + w, y + h);
+    // Bottom
+    fill_side_quadrant(borders.bottom, x + w, y + h, x, y + h);
+    // Left
+    fill_side_quadrant(borders.left, x, y + h, x, y);
 
     cairo_restore(m_cr);
   }
-
   void svg_container::set_clip(const litehtml::position &pos, const litehtml::border_radiuses &bdr_radius)
   {
     std::cout << "DEBUG: set_clip pos=" << pos.x << "," << pos.y << " size=" << pos.width << "x" << pos.height << std::endl;
@@ -591,8 +598,17 @@ namespace satori_html
     if (pos.x == 0 && pos.y == 0 && pos.width >= m_width && pos.height >= m_height)
       return;
 
+    // Use a small expansion to avoid anti-aliasing gaps, but also expand the radius
     double exp = 0.5;
     litehtml::border_radiuses expanded_radius = bdr_radius;
+    if (expanded_radius.top_left_x > 0) expanded_radius.top_left_x += (litehtml::pixel_t)exp;
+    if (expanded_radius.top_left_y > 0) expanded_radius.top_left_y += (litehtml::pixel_t)exp;
+    if (expanded_radius.top_right_x > 0) expanded_radius.top_right_x += (litehtml::pixel_t)exp;
+    if (expanded_radius.top_right_y > 0) expanded_radius.top_right_y += (litehtml::pixel_t)exp;
+    if (expanded_radius.bottom_left_x > 0) expanded_radius.bottom_left_x += (litehtml::pixel_t)exp;
+    if (expanded_radius.bottom_left_y > 0) expanded_radius.bottom_left_y += (litehtml::pixel_t)exp;
+    if (expanded_radius.bottom_right_x > 0) expanded_radius.bottom_right_x += (litehtml::pixel_t)exp;
+    if (expanded_radius.bottom_right_y > 0) expanded_radius.bottom_right_y += (litehtml::pixel_t)exp;
 
     cairo_new_path(m_cr);
     rounded_rectangle(m_cr, (double)pos.x - exp, (double)pos.y - exp, (double)pos.width + exp * 2.0, (double)pos.height + exp * 2.0, expanded_radius);
@@ -689,7 +705,19 @@ namespace satori_html
         rounded_rectangle(m_cr, (double)pos.x, (double)pos.y, (double)pos.width, (double)pos.height, radius);
         cairo_clip(m_cr);
       }
-
+      else
+      {
+        // For outer shadows, clip out the element's area using EVEN_ODD rule
+        cairo_new_path(m_cr);
+        cairo_set_fill_rule(m_cr, CAIRO_FILL_RULE_EVEN_ODD);
+        // Outer rectangle (covers the entire shadow area)
+        double margin = blur + spread + 1000.0;
+        cairo_rectangle(m_cr, (double)pos.x + off_x - margin, (double)pos.y + off_y - margin,
+                        (double)pos.width + margin * 2.0, (double)pos.height + margin * 2.0);
+        // Inner hole (the element itself)
+        add_rounded_path(m_cr, (double)pos.x, (double)pos.y, (double)pos.width, (double)pos.height, radius, true);
+        cairo_clip(m_cr);
+      }
       if (blur < 0.1)
       {
         cairo_set_source_rgba(m_cr, r, g, b, a_orig);
