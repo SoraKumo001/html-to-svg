@@ -1,4 +1,4 @@
-#ifndef FONT_MANAGER_H
+﻿#ifndef FONT_MANAGER_H
 #define FONT_MANAGER_H
 
 #include <string>
@@ -37,6 +37,7 @@ namespace satori_html
     double underline_thickness = 0;
     double strikeout_position = 0;
     double strikeout_thickness = 0;
+    litehtml::shadow_vector text_shadow;
 
     const std::vector<font_instance> *instances = nullptr;
   };

@@ -95,6 +95,7 @@ namespace litehtml
 
     caption_side m_caption_side;
     shadow_vector m_box_shadow;
+    shadow_vector m_text_shadow;
 
     int m_order;
 

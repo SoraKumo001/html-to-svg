@@ -1,10 +1,11 @@
-﻿#ifndef LITEHTML_FONT_DESCRIPTION
+#ifndef LITEHTML_FONT_DESCRIPTION
 #define LITEHTML_FONT_DESCRIPTION
 
 #include <string>
 #include "types.h"
 #include "css_length.h"
 #include "web_color.h"
+#include "background.h"
 
 namespace litehtml
 {
@@ -21,7 +22,8 @@ namespace litehtml
     web_color decoration_color = web_color::current_color;                // Decoration line color
     std::string emphasis_style;                                           // Text emphasis style
     web_color emphasis_color = web_color::current_color;                  // Text emphasis color
-    int emphasis_position = text_emphasis_position_over;                  // Text emphasis position
+    int emphasis_position = text_emphasis_position_over;
+    shadow_vector text_shadow;
 
     std::string hash() const
     {
@@ -38,6 +40,10 @@ namespace litehtml
       out += ":ephs=" + emphasis_style;
       out += ":ephc=" + emphasis_color.to_string();
       out += ":ephp=" + std::to_string(emphasis_position);
+      for(const auto& s : text_shadow)
+      {
+          out += ":ts=" + std::to_string(s.x.val()) + "," + std::to_string(s.y.val()) + "," + std::to_string(s.blur.val()) + "," + s.color.to_string();
+      }
 
       return out;
     }

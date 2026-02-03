@@ -28,6 +28,7 @@ void litehtml::css_properties::compute(const html_tag *el, const document::ptr &
   m_caption_side = (caption_side)el->get_property<int>(_caption_side_, true, caption_side_top, offset(m_caption_side));
 
   m_box_shadow = el->get_property<shadow_vector>(_box_shadow_, false, shadow_vector(), offset(m_box_shadow));
+  m_text_shadow = el->get_property<shadow_vector>(_text_shadow_, true, shadow_vector(), offset(m_text_shadow));
 
   // https://www.w3.org/TR/CSS22/visuren.html#dis-pos-flo
   if (m_display == display_none)
@@ -477,6 +478,7 @@ void litehtml::css_properties::compute_font(const html_tag *el, const document::
   descr.emphasis_style = m_text_emphasis_style;
   descr.emphasis_color = m_text_emphasis_color;
   descr.emphasis_position = m_text_emphasis_position;
+  descr.text_shadow = m_text_shadow;
 
   m_font = doc->get_font(descr, &m_font_metrics);
 }

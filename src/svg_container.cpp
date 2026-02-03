@@ -1,4 +1,4 @@
-﻿#include "svg_container.h"
+#include "svg_container.h"
 #include "utf8_utils.h"
 #include <cairo-ft.h>
 #include <cmath>
@@ -48,6 +48,7 @@ namespace satori_html
     font->decoration_color = desc.decoration_color;
     font->decoration_thickness = desc.decoration_thickness;
     font->underline_offset = desc.underline_offset;
+    font->text_shadow = desc.text_shadow;
 
     if (m_font_loader)
     {
@@ -326,7 +327,6 @@ namespace satori_html
       return;
     font_item *font = (font_item *)hFont;
     cairo_save(m_cr);
-    cairo_set_source_rgba(m_cr, color.red / 255.0, color.green / 255.0, color.blue / 255.0, color.alpha / 255.0);
     cairo_font_extents_t fe;
     set_font_instance(font);
     cairo_font_extents(m_cr, &fe);
@@ -334,37 +334,75 @@ namespace satori_html
     const font_instance *best = get_best_instance(font);
     bool need_embolden = (font->weight > 500 && (!best || best->weight <= 500));
 
-    double cur_x = pos.x;
-    double cur_y = (double)pos.y + fe.ascent;
-    const char *p = text;
-    while (*p)
-    {
-      uint32_t unicode = decode_utf8(&p);
-      cairo_glyph_t glyph;
-      if (get_glyph(font, unicode, &glyph))
+    auto draw_glyphs = [&](double off_x, double off_y, litehtml::web_color c) {
+      cairo_save(m_cr);
+      cairo_set_source_rgba(m_cr, c.red / 255.0, c.green / 255.0, c.blue / 255.0, c.alpha / 255.0);
+      double cur_x = (double)pos.x + off_x;
+      double cur_y = (double)pos.y + fe.ascent + off_y;
+      const char *p = text;
+      while (*p)
       {
-        glyph.x = cur_x;
-        glyph.y = cur_y;
-
-        if (need_embolden && best)
+        uint32_t unicode = decode_utf8(&p);
+        cairo_glyph_t glyph;
+        if (get_glyph(font, unicode, &glyph))
         {
-          cairo_save(m_cr);
-          cairo_glyph_path(m_cr, &glyph, 1);
-          cairo_fill_preserve(m_cr);
-          cairo_set_line_width(m_cr, (double)font->size * 0.04);
-          cairo_stroke(m_cr);
-          cairo_restore(m_cr);
-        }
-        else
-        {
-          cairo_show_glyphs(m_cr, &glyph, 1);
-        }
+          glyph.x = cur_x;
+          glyph.y = cur_y;
 
-        cairo_text_extents_t te;
-        cairo_glyph_extents(m_cr, &glyph, 1, &te);
-        cur_x += te.x_advance;
+          if (need_embolden && best)
+          {
+            cairo_save(m_cr);
+            cairo_glyph_path(m_cr, &glyph, 1);
+            cairo_fill_preserve(m_cr);
+            cairo_set_line_width(m_cr, (double)font->size * 0.04);
+            cairo_stroke(m_cr);
+            cairo_restore(m_cr);
+          }
+          else
+          {
+            cairo_show_glyphs(m_cr, &glyph, 1);
+          }
+
+          cairo_text_extents_t te;
+          cairo_glyph_extents(m_cr, &glyph, 1, &te);
+          cur_x += te.x_advance;
+        }
+      }
+      cairo_restore(m_cr);
+      return cur_x - off_x;
+    };
+
+    // --- Text Shadows ---
+    for (auto it = font->text_shadow.rbegin(); it != font->text_shadow.rend(); ++it)
+    {
+      const auto &shadow = *it;
+      double blur = (double)shadow.blur.val();
+      double off_x = (double)shadow.x.val();
+      double off_y = (double)shadow.y.val();
+
+      if (blur < 0.1)
+      {
+          draw_glyphs(off_x, off_y, shadow.color);
+      }
+      else
+      {
+          int steps = (int)std::clamp(blur * 1.5, 5.0, 20.0);
+          for (int i = 0; i < steps; ++i)
+          {
+              double ratio = (double)i / (double)(steps - 1);
+              double x_val = (ratio * 2.0 - 1.0) * 1.5;
+              double weight = std::exp(-x_val * x_val);
+              double alpha_scale = weight * (2.0 / steps);
+              litehtml::web_color shadow_col = shadow.color;
+              shadow_col.alpha = (unsigned char)std::clamp((double)shadow_col.alpha * alpha_scale, 0.0, 255.0);
+              double total_ext = (ratio * 2.0 - 1.0) * blur;
+              draw_glyphs(off_x + total_ext * 0.5, off_y + total_ext * 0.5, shadow_col);
+          }
       }
     }
+
+    // --- Main Text ---
+    double final_cur_x = draw_glyphs(0, 0, color);
 
     // --- Text Decoration ---
     if (font->decoration != litehtml::text_decoration_line_none)
@@ -419,6 +457,7 @@ namespace satori_html
         }
       };
 
+      double cur_y = (double)pos.y + fe.ascent;
       if (font->decoration & litehtml::text_decoration_line_underline)
       {
         double offset = -font->underline_position; // FreeType position is usually negative for underline
@@ -430,11 +469,11 @@ namespace satori_html
           offset = font->underline_offset.val();
         }
         double underline_y = cur_y + offset;
-        draw_line(pos.x, underline_y, cur_x, underline_y);
+        draw_line(pos.x, underline_y, final_cur_x, underline_y);
       }
       if (font->decoration & litehtml::text_decoration_line_overline)
       {
-        draw_line(pos.x, (double)pos.y, cur_x, (double)pos.y);
+        draw_line(pos.x, (double)pos.y, final_cur_x, (double)pos.y);
       }
       if (font->decoration & litehtml::text_decoration_line_line_through)
       {
@@ -442,7 +481,7 @@ namespace satori_html
         if (offset <= 0)
           offset = fe.ascent * 0.3;
         double strike_y = cur_y - offset;
-        draw_line(pos.x, strike_y, cur_x, strike_y);
+        draw_line(pos.x, strike_y, final_cur_x, strike_y);
       }
     }
 
@@ -513,11 +552,9 @@ namespace satori_html
 
   void svg_container::draw_solid_fill(litehtml::uint_ptr hdc, const litehtml::background_layer &layer, const litehtml::web_color &color)
   {
-    std::cout << "DEBUG: draw_solid_fill col=" << (int)color.red << "," << (int)color.green << "," << (int)color.blue << " pos=" << layer.border_box.x << "," << layer.border_box.y << std::endl;
     cairo_save(m_cr);
     cairo_set_source_rgba(m_cr, color.red / 255.0, color.green / 255.0, color.blue / 255.0, color.alpha / 255.0);
     litehtml::position pos = layer.border_box;
-    // Tiny expansion to avoid anti-aliasing gaps with borders
     double bleed = 0.2;
     cairo_new_path(m_cr);
     rounded_rectangle(m_cr, (double)pos.x - bleed, (double)pos.y - bleed, (double)pos.width + bleed * 2.0, (double)pos.height + bleed * 2.0, layer.border_radius);
@@ -531,11 +568,8 @@ namespace satori_html
       return;
 
     cairo_save(m_cr);
-
-    // 1. Create the outer rounded rectangle path
     rounded_rectangle(m_cr, draw_pos.x, draw_pos.y, draw_pos.width, draw_pos.height, borders.radius);
 
-    // 2. Create the inner rounded rectangle path (subtracting)
     litehtml::border_radiuses inner_radius = borders.radius;
     inner_radius.top_left_x = std::max(0.0f, borders.radius.top_left_x - (float)borders.left.width);
     inner_radius.top_left_y = std::max(0.0f, borders.radius.top_left_y - (float)borders.top.width);
@@ -563,42 +597,32 @@ namespace satori_html
       if (side.width <= 0)
         return;
       cairo_save(m_cr);
-      // Create a triangular clip for the quadrant (meeting at the center)
       cairo_new_path(m_cr);
       cairo_move_to(m_cr, x1, y1);
       cairo_line_to(m_cr, x2, y2);
       cairo_line_to(m_cr, xc, yc);
       cairo_close_path(m_cr);
       cairo_clip(m_cr);
-
-      // Fill the visible part of the ring in this quadrant
       cairo_set_source_rgba(m_cr, side.color.red / 255.0, side.color.green / 255.0, side.color.blue / 255.0, side.color.alpha / 255.0);
       cairo_rectangle(m_cr, x, y, w, h);
       cairo_fill(m_cr);
       cairo_restore(m_cr);
     };
 
-    // Top
     fill_side_quadrant(borders.top, x, y, x + w, y);
-    // Right
     fill_side_quadrant(borders.right, x + w, y, x + w, y + h);
-    // Bottom
     fill_side_quadrant(borders.bottom, x + w, y + h, x, y + h);
-    // Left
     fill_side_quadrant(borders.left, x, y + h, x, y);
 
     cairo_restore(m_cr);
   }
+
   void svg_container::set_clip(const litehtml::position &pos, const litehtml::border_radiuses &bdr_radius)
   {
-    std::cout << "DEBUG: set_clip pos=" << pos.x << "," << pos.y << " size=" << pos.width << "x" << pos.height << std::endl;
     cairo_save(m_cr);
     m_clip_stack.push_back({pos, bdr_radius});
-
     if (pos.x == 0 && pos.y == 0 && pos.width >= m_width && pos.height >= m_height)
       return;
-
-    // Use a small expansion to avoid anti-aliasing gaps, but also expand the radius
     double exp = 0.5;
     litehtml::border_radiuses expanded_radius = bdr_radius;
     if (expanded_radius.top_left_x > 0) expanded_radius.top_left_x += (litehtml::pixel_t)exp;
@@ -609,7 +633,6 @@ namespace satori_html
     if (expanded_radius.bottom_left_y > 0) expanded_radius.bottom_left_y += (litehtml::pixel_t)exp;
     if (expanded_radius.bottom_right_x > 0) expanded_radius.bottom_right_x += (litehtml::pixel_t)exp;
     if (expanded_radius.bottom_right_y > 0) expanded_radius.bottom_right_y += (litehtml::pixel_t)exp;
-
     cairo_new_path(m_cr);
     rounded_rectangle(m_cr, (double)pos.x - exp, (double)pos.y - exp, (double)pos.width + exp * 2.0, (double)pos.height + exp * 2.0, expanded_radius);
     cairo_clip(m_cr);
@@ -617,7 +640,6 @@ namespace satori_html
 
   void svg_container::del_clip()
   {
-    std::cout << "DEBUG: del_clip";
     if (!m_clip_stack.empty())
       m_clip_stack.pop_back();
     cairo_restore(m_cr);
@@ -642,7 +664,6 @@ namespace satori_html
 
   void svg_container::draw_linear_gradient(litehtml::uint_ptr hdc, const litehtml::background_layer &layer, const litehtml::background_layer::linear_gradient &gradient)
   {
-    std::cout << "DEBUG: draw_linear_gradient pos=" << layer.border_box.x << "," << layer.border_box.y << std::endl;
     cairo_save(m_cr);
     litehtml::position pos = layer.border_box;
     cairo_pattern_t *pat = cairo_pattern_create_linear(gradient.start.x, gradient.start.y, gradient.end.x, gradient.end.y);
@@ -657,7 +678,6 @@ namespace satori_html
 
   void svg_container::draw_radial_gradient(litehtml::uint_ptr hdc, const litehtml::background_layer &layer, const litehtml::background_layer::radial_gradient &gradient)
   {
-    std::cout << "DEBUG: draw_radial_gradient pos=" << layer.border_box.x << "," << layer.border_box.y << std::endl;
     cairo_save(m_cr);
     litehtml::position pos = layer.border_box;
     double cx = gradient.position.x, cy = gradient.position.y;
@@ -689,7 +709,6 @@ namespace satori_html
   {
     if (shadows.empty())
       return;
-    std::cout << "DEBUG: draw_box_shadow pos=" << pos.x << "," << pos.y << " count=" << shadows.size() << std::endl;
     for (const auto &shadow : shadows)
     {
       if (shadow.inset != inset_pass)
@@ -699,7 +718,6 @@ namespace satori_html
       if (a_orig <= 0)
         continue;
       cairo_save(m_cr);
-
       if (shadow.inset)
       {
         rounded_rectangle(m_cr, (double)pos.x, (double)pos.y, (double)pos.width, (double)pos.height, radius);
@@ -707,14 +725,10 @@ namespace satori_html
       }
       else
       {
-        // For outer shadows, clip out the element's area using EVEN_ODD rule
         cairo_new_path(m_cr);
         cairo_set_fill_rule(m_cr, CAIRO_FILL_RULE_EVEN_ODD);
-        // Outer rectangle (covers the entire shadow area)
         double margin = blur + spread + 1000.0;
-        cairo_rectangle(m_cr, (double)pos.x + off_x - margin, (double)pos.y + off_y - margin,
-                        (double)pos.width + margin * 2.0, (double)pos.height + margin * 2.0);
-        // Inner hole (the element itself)
+        cairo_rectangle(m_cr, (double)pos.x + off_x - margin, (double)pos.y + off_y - margin, (double)pos.width + margin * 2.0, (double)pos.height + margin * 2.0);
         add_rounded_path(m_cr, (double)pos.x, (double)pos.y, (double)pos.width, (double)pos.height, radius, true);
         cairo_clip(m_cr);
       }
@@ -766,10 +780,8 @@ namespace satori_html
         {
           double ratio = (double)i / (double)(steps - 1), x_val = (ratio * 2.0 - 1.0) * 1.5, weight = std::exp(-x_val * x_val);
           double alpha = a_orig * weight * (3.0 / steps);
-          if (alpha > a_orig)
-            alpha = a_orig;
+          if (alpha > a_orig) alpha = a_orig;
           double total_ext = spread + (ratio * 2.0 - 1.0) * blur;
-
           litehtml::border_radiuses sr = radius;
           if (shadow.inset)
           {

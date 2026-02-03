@@ -448,8 +448,9 @@ namespace litehtml
       }
       break;
 
+    case _text_shadow_:
     case _box_shadow_:
-      parse_box_shadow(value, important, container);
+      parse_shadow(name, value, important, container);
       break;
 
     case _order_:
@@ -1468,7 +1469,7 @@ namespace litehtml
     }
   }
 
-  void style::parse_box_shadow(const css_token_vector &tokens, bool important, document_container *container)
+  void style::parse_shadow(string_id name, const css_token_vector &tokens, bool important, document_container *container)
   {
     shadow_vector shadows;
     css_token_vector shadow_tokens;
@@ -1513,6 +1514,6 @@ namespace litehtml
         shadow_tokens.push_back(tokens[i]);
     }
     if (!shadows.empty())
-      add_parsed_property(_box_shadow_, property_value(shadows, important));
+      add_parsed_property(name, property_value(shadows, important));
   }
 }

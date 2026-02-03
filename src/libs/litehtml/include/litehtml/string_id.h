@@ -318,6 +318,7 @@ namespace litehtml
       _counter_increment_,
 
       _box_shadow_,
+      _text_shadow_,
 
       // some CSS dimensions
       _deg_,
