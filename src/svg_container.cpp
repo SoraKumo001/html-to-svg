@@ -1,4 +1,4 @@
-#include "svg_container.h"
+﻿#include "svg_container.h"
 #include "utf8_utils.h"
 #include <cairo-ft.h>
 #include <cmath>
@@ -38,6 +38,9 @@ litehtml::uint_ptr svg_container::create_font(const litehtml::font_description& 
     font->weight = desc.weight;
     font->decoration = desc.decoration_line;
     font->decoration_style = desc.decoration_style;
+    font->decoration_color = desc.decoration_color;
+    font->decoration_thickness = desc.decoration_thickness;
+    font->underline_offset = desc.underline_offset;
 
     if (m_font_loader) {
         bool italic = (font->style == litehtml::font_style_italic);
@@ -224,53 +227,75 @@ void svg_container::draw_text(litehtml::uint_ptr hdc, const char* text, litehtml
                 cairo_save(m_cr);
                 cairo_glyph_path(m_cr, &glyph, 1);
                 cairo_fill_preserve(m_cr);
-                cairo_set_line_width(m_cr, (double)font->size * 0.04); 
+                cairo_set_line_width(m_cr, (double)font->size * 0.04);
                 cairo_stroke(m_cr);
                 cairo_restore(m_cr);
             } else {
                 cairo_show_glyphs(m_cr, &glyph, 1);
             }
-            
+
             cairo_text_extents_t te; cairo_glyph_extents(m_cr, &glyph, 1, &te);
             cur_x += te.x_advance;
         }
     }
 
-    double line_thickness = std::max(1.0, (double)font->size / 15.0);
-    cairo_set_line_width(m_cr, line_thickness);
+    // --- Text Decoration ---
+    if (font->decoration != litehtml::text_decoration_line_none) {
+        double line_thickness = std::max(1.0, (double)font->size / 15.0);
+        if (!font->decoration_thickness.is_predefined()) {
+            line_thickness = font->decoration_thickness.val();
+        }
 
-    if (font->decoration_style == litehtml::text_decoration_style_dotted) {
-        double dashes[] = {line_thickness, line_thickness * 2.0};
-        cairo_set_dash(m_cr, dashes, 2, 0);
-        cairo_set_line_cap(m_cr, CAIRO_LINE_CAP_ROUND);
-    } else if (font->decoration_style == litehtml::text_decoration_style_dashed) {
-        double dashes[] = {line_thickness * 4.0, line_thickness * 2.0};
-        cairo_set_dash(m_cr, dashes, 2, 0);
-    }
+        cairo_set_line_width(m_cr, line_thickness);
 
-    if (font->decoration & litehtml::text_decoration_line_underline) {
-        std::cout << "DEBUG: draw_text underline" << std::endl;
-        cairo_move_to(m_cr, pos.x, cur_y + line_thickness * 1.5);
-        cairo_line_to(m_cr, cur_x, cur_y + line_thickness * 1.5);
-        cairo_stroke(m_cr);
-    }
-    if (font->decoration & litehtml::text_decoration_line_overline) {
-        std::cout << "DEBUG: draw_text overline" << std::endl;
-        cairo_move_to(m_cr, pos.x, (double)pos.y);
-        cairo_line_to(m_cr, cur_x, (double)pos.y);
-        cairo_stroke(m_cr);
-    }
-    if (font->decoration & litehtml::text_decoration_line_line_through) {
-        std::cout << "DEBUG: draw_text line_through" << std::endl;
-        double strike_y = cur_y - fe.ascent * 0.3;
-        cairo_move_to(m_cr, pos.x, strike_y);
-        cairo_line_to(m_cr, cur_x, strike_y);
-        cairo_stroke(m_cr);
+        // Apply decoration color
+        litehtml::web_color d_color = font->decoration_color;
+        if (d_color == litehtml::web_color::current_color) d_color = color;
+        cairo_set_source_rgba(m_cr, d_color.red / 255.0, d_color.green / 255.0, d_color.blue / 255.0, d_color.alpha / 255.0);
+
+        if (font->decoration_style == litehtml::text_decoration_style_dotted) {
+            double dashes[] = {line_thickness, line_thickness * 2.0};
+            cairo_set_dash(m_cr, dashes, 2, 0);
+            cairo_set_line_cap(m_cr, CAIRO_LINE_CAP_ROUND);
+        } else if (font->decoration_style == litehtml::text_decoration_style_dashed) {
+            double dashes[] = {line_thickness * 4.0, line_thickness * 2.0};
+            cairo_set_dash(m_cr, dashes, 2, 0);
+        }
+
+        auto draw_line = [&](double x1, double y1, double x2, double y2) {
+            if (font->decoration_style == litehtml::text_decoration_style_double) {
+                cairo_move_to(m_cr, x1, y1 - line_thickness);
+                cairo_line_to(m_cr, x2, y2 - line_thickness);
+                cairo_stroke(m_cr);
+                cairo_move_to(m_cr, x1, y1 + line_thickness);
+                cairo_line_to(m_cr, x2, y2 + line_thickness);
+                cairo_stroke(m_cr);
+            } else {
+                cairo_move_to(m_cr, x1, y1);
+                cairo_line_to(m_cr, x2, y2);
+                cairo_stroke(m_cr);
+            }
+        };
+
+        if (font->decoration & litehtml::text_decoration_line_underline) {
+            double offset = line_thickness * 1.5;
+            if (!font->underline_offset.is_predefined()) {
+                offset = font->underline_offset.val();
+            }
+            double underline_y = cur_y + offset;
+            draw_line(pos.x, underline_y, cur_x, underline_y);
+        }
+        if (font->decoration & litehtml::text_decoration_line_overline) {
+            draw_line(pos.x, (double)pos.y, cur_x, (double)pos.y);
+        }
+        if (font->decoration & litehtml::text_decoration_line_line_through) {
+            double strike_y = cur_y - fe.ascent * 0.3;
+            draw_line(pos.x, strike_y, cur_x, strike_y);
+        }
     }
 
     cairo_restore(m_cr);
 }
-
 litehtml::pixel_t svg_container::pt_to_px(float pt) const { return (litehtml::pixel_t)(pt * 1.33333333f); }
 litehtml::pixel_t svg_container::get_default_font_size() const { return 16; }
 const char* svg_container::get_default_font_name() const { return m_default_font.c_str(); }
@@ -331,8 +356,7 @@ void svg_container::draw_solid_fill(litehtml::uint_ptr hdc, const litehtml::back
 }
 
 void svg_container::draw_borders(litehtml::uint_ptr hdc, const litehtml::borders& borders, const litehtml::position& draw_pos, bool root) {
-    if (borders.top.width <= 0 && borders.bottom.width <= 0 && borders.left.width <= 0 && borders.right.width <= 0) return;
-    
+    if (borders.top.width <= 0 && borders.bottom.width <= 0 && borders.left.width <= 0 && borders.right.width <= 0) return;    
     cairo_save(m_cr);
 
     // 1. Create the outer rounded rectangle path
