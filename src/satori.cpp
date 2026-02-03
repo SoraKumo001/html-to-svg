@@ -18,7 +18,6 @@ static cairo_status_t write_to_string(void* closure, const unsigned char* data, 
     return CAIRO_STATUS_SUCCESS;
 }
 
-// Increased line-height and robust margins to ensure spacing around paragraphs
 const char* satori_master_css = R"##(
 html { display: block; }
 body { display: block; margin: 8px; line-height: 1.6; }
@@ -74,10 +73,12 @@ std::string satori(const std::string& html, const satori_html::satori_options& o
             litehtml::position clip(0, 0, (litehtml::pixel_t)initial_width, (litehtml::pixel_t)final_height);
             doc->draw(0, 0, 0, &clip);
         }
+        
+        // Ensure surface is finished BEFORE container (and its image data) is destroyed
+        cairo_surface_finish(surface);
     }
 
     cairo_destroy(cr);
-    cairo_surface_finish(surface);
     cairo_surface_destroy(surface);
     FT_Done_FreeType(ft_lib);
 

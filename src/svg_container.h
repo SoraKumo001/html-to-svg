@@ -1,4 +1,4 @@
-#ifndef SVG_CONTAINER_H
+﻿#ifndef SVG_CONTAINER_H
 #define SVG_CONTAINER_H
 
 #include <litehtml.h>
@@ -19,6 +19,8 @@ class svg_container : public litehtml::document_container {
     std::string m_default_font;
     font_loader_t m_font_loader;
     std::map<std::string, std::vector<font_instance>> m_cache;
+    struct image_data { cairo_surface_t* surface; int width; int height; std::vector<unsigned char> raw_data; };
+    std::map<std::string, image_data> m_images;
     FT_Library m_ft_lib;
 
     // Track current clip for border rounding
@@ -43,9 +45,9 @@ public:
     const char* get_default_font_name() const override;
 
     void draw_list_marker(litehtml::uint_ptr hdc, const litehtml::list_marker& marker) override {}
-    void load_image(const char* src, const char* baseurl, bool redraw_on_ready) override {}
-    void get_image_size(const char* src, const char* baseurl, litehtml::size& sz) override {}
-    void draw_image(litehtml::uint_ptr hdc, const litehtml::background_layer& layer, const std::string& url, const std::string& base_url) override {}
+    void load_image(const char* src, const char* baseurl, bool redraw_on_ready) override;
+    void get_image_size(const char* src, const char* baseurl, litehtml::size& sz) override;
+    void draw_image(litehtml::uint_ptr hdc, const litehtml::background_layer& layer, const std::string& url, const std::string& base_url) override;
     void draw_solid_fill(litehtml::uint_ptr hdc, const litehtml::background_layer& layer, const litehtml::web_color& color) override;
     void draw_linear_gradient(litehtml::uint_ptr hdc, const litehtml::background_layer& layer, const litehtml::background_layer::linear_gradient& gradient) override;
     void draw_radial_gradient(litehtml::uint_ptr hdc, const litehtml::background_layer& layer, const litehtml::background_layer::radial_gradient& gradient) override;
