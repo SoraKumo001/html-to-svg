@@ -821,18 +821,18 @@ void litehtml::render_item::draw_children(uint_ptr hdc, pixel_t x, pixel_t y, co
         // TODO: Process overflow for inline elements
         if(src_el()->css().get_display() != display_inline)
         {
-        	position clip_box = m_pos;
+        	position clip_box = m_pos; clip_box += m_padding;
         	clip_box.x += x;
         	clip_box.y += y;
         	position border_box = clip_box;
-            border_box += m_padding;
+            // border_box += m_padding;
             border_box += m_borders;
 
             border_radiuses bdr_radius = src_el()->css().get_borders().radius.calc_percents(border_box.width,
                                                                                             border_box.height);
 
             bdr_radius -= m_borders;
-            bdr_radius -= m_padding;
+            // bdr_radius -= m_padding;
 
             doc->container()->set_clip(clip_box, bdr_radius);
         }

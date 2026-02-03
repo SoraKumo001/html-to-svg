@@ -320,14 +320,9 @@ void svg_container::draw_borders(litehtml::uint_ptr hdc, const litehtml::borders
     cairo_save(m_cr);
     
     litehtml::border_radiuses active_radius = borders.radius;
-    if (!m_clip_stack.empty()) {
-        const auto& last_clip = m_clip_stack.back();
-        if (std::abs(draw_pos.x - last_clip.pos.x) < 50.0 && std::abs(draw_pos.y - last_clip.pos.y) < 50.0) {
-            active_radius = last_clip.radius;
-        }
-    }
+    // Radius override logic removed to prefer element's own radius
 
-    double clip_exp = 5.0; 
+    double clip_exp = 0.0; 
     rounded_rectangle(m_cr, (double)draw_pos.x - clip_exp, (double)draw_pos.y - clip_exp, (double)draw_pos.width + clip_exp * 2.0, (double)draw_pos.height + clip_exp * 2.0, active_radius);
     cairo_clip(m_cr);
 
@@ -527,3 +522,4 @@ void svg_container::get_media_features(litehtml::media_features& features) const
 void svg_container::get_language(litehtml::string& language, litehtml::string& culture) const { language = "ja"; culture = "ja_JP"; }
 
 } // namespace satori_html
+
